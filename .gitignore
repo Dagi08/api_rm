@@ -1,0 +1,40 @@
+ # Environment variables and local secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Dependencies and build output
+node_modules/
+vendor/
+dist/
+build/
+out/
+coverage/
+bin/
+obj/
+logs/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Logs and temporary files
+*.log
+tmp/
+temp/
+
+# IDE and operating system files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Local configuration
+*.local
+*.user

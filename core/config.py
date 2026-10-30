@@ -1,0 +1,30 @@
+from dotenv import load_dotenv
+import os
+
+load_dotenv()
+
+class Settings:
+    DB_NAME = os.getenv("DB_NAME")
+    DB_ENGINE = os.getenv("DB_ENGINE")
+    DB_USER = os.getenv("DB_USER")
+    DB_PASSWORD = os.getenv("DB_PASSWORD")
+    DB_HOST = os.getenv("DB_HOST")
+    DB_PORT = os.getenv("DB_PORT")
+    DB_DRIVER = os.getenv("DB_DRIVER")
+    DB_EXTRA_PARAMS = os.getenv("DB_EXTRA_PARAMS", "")
+
+
+    #Scrap pagina SUNAT
+    URL_SUNAT_FPG = "https://ww1.sunat.gob.pe/cl-ti-itveripagformul/vpS01Alias" # Verificacion de Pagos por Formulario
+    URL_SUNAT_CRI = "https://e-consultaruc.sunat.gob.pe/cl-ti-itmrconsruc/FrameCriterioBusquedaWeb.jsp" # Consulta RUC (Individual)
+    URL_SUNAT_CRM = "https://e-consultaruc.sunat.gob.pe/cl-ti-itmrconsmulruc/jrmS00Alias" # Consulta RUC (Multiple)
+
+    TIMEOUT = 60000
+
+    #Api interna Score
+    CORE_URL = os.getenv("CORE_URL")  #Obtener ID de la prediccion
+    PRED_URL_TEMPLATE = os.getenv("PRED_URL_TEMPLATE") #Buscar la predicion por la ID generada
+
+
+settings = Settings()
+
