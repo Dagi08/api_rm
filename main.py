@@ -5,6 +5,7 @@ from routers.sunat_router import router as sunat_router
 from routers.prediction_router import router as model_prediction_core
 from routers.averageSales_router import router as verage_sales_router
 from routers.agenteSw_router import router as snowflake_router
+from routers.modelos import router as modelos_router
 
 from logging.handlers import TimedRotatingFileHandler
 import logging
@@ -44,6 +45,7 @@ app.include_router(sunat_router)
 app.include_router(model_prediction_core)
 app.include_router(verage_sales_router)
 app.include_router(snowflake_router)
+app.include_router(modelos_router)
 
 import os
 import tempfile
