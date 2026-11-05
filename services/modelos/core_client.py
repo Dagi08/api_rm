@@ -1,6 +1,8 @@
 import requests
 from core.config import settings
 
+#TIMEOUT = 60
+
 
 def ejecutar_modelo(base_name: str, modelo: dict) -> dict:
     """
@@ -15,7 +17,7 @@ def ejecutar_modelo(base_name: str, modelo: dict) -> dict:
     }
 
     # -------- PRIMERA API (GENERA ID) --------
-    r1 = requests.post(settings.CORE_URL, json=body)
+    r1 = requests.post(settings.CORE_URL, json=body)#, timeout=TIMEOUT)
 
     if r1.status_code != 200:
         raise Exception(f"Error en CORE API: {r1.text}")
@@ -28,7 +30,7 @@ def ejecutar_modelo(base_name: str, modelo: dict) -> dict:
     # -------- SEGUNDA API (OBTIENE SCORE) --------
     url_pred = settings.PRED_URL_TEMPLATE.format(id=id_pred)
 
-    r2 = requests.get(url_pred)
+    r2 = requests.get(url_pred)#, timeout=TIMEOUT)
 
     if r2.status_code != 200:
         raise Exception(f"Error en Predicción API: {r2.text}")

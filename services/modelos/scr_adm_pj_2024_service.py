@@ -24,4 +24,4 @@ def predecir_scr_adm_pj_2024(avg_por_cuo_ini: float, ant_lab: int, tip_mnd: str,
         "variables": {}
     }
 
-    return ejecutar_modelo(f"Copilot_{NAME_MODEL}_{documento}", modelo)
+    return ejecutar_modelo(f"PowerAutomate_{NAME_MODEL}_{documento}", modelo)

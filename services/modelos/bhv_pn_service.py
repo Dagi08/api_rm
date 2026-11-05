@@ -12,4 +12,4 @@ def predecir_bhv_pn(documento: str, tipo_documento: str):
         "variables": {}
     }
 
-    return ejecutar_modelo(f"Copilot_{NAME_MODEL}_{documento}", modelo)
+    return ejecutar_modelo(f"PowerAutomate_{NAME_MODEL}_{documento}", modelo)
