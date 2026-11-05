@@ -1,6 +1,10 @@
 from db.database_negocio import get_connection_negocio
-from services.query.query_builder import ejecutar_select
+from services.query.query_builder import ejecutar_select, ejecutar_select_libre
 
 
 def consultar_negocio(campos: list[str], tabla: str, condiciones: dict):
     return ejecutar_select(campos, tabla, condiciones, get_conn=get_connection_negocio)
+
+
+def consultar_negocio_libre(consulta: str):
+    return ejecutar_select_libre(consulta, get_conn=get_connection_negocio)

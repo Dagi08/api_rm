@@ -49,3 +49,57 @@ def ejecutar_select(campos: list[str], tabla: str, condiciones: dict, get_conn=g
     finally:
         cursor.close()
         conn.close()
+
+
+# Palabras que no pueden aparecer en una consulta libre (solo se permite leer)
+PALABRAS_PROHIBIDAS = re.compile(
+    r"\b(INSERT|UPDATE|DELETE|MERGE|TRUNCATE|DROP|ALTER|CREATE|INTO|EXEC|EXECUTE|"
+    r"GRANT|REVOKE|DENY|DECLARE|SET|WAITFOR|BACKUP|RESTORE|SHUTDOWN|KILL|DBCC|USE|"
+    r"BULK|OPENROWSET|OPENQUERY|OPENDATASOURCE)\b",
+    re.IGNORECASE,
+)
+
+
+def validar_consulta_libre(consulta: str) -> str:
+    """
+    Valida lo que va despues del SELECT.
+    Se revisa el texto completo, por eso tambien rechaza estas palabras dentro de un valor (ej: 'DROP')
+    """
+    consulta = consulta.strip()
+
+    if not consulta:
+        raise ValueError("La consulta está vacía")
+
+    if ";" in consulta or "--" in consulta or "/*" in consulta:
+        raise ValueError("La consulta no puede contener ';' ni comentarios")
+
+    prohibida = PALABRAS_PROHIBIDAS.search(consulta)
+    if prohibida:
+        raise ValueError(f"Palabra no permitida en la consulta: {prohibida.group(0)}")
+
+    return consulta
+
+
+def ejecutar_select_libre(consulta: str, get_conn=get_connection) -> list[dict]:
+    """
+    El SELECT es fijo, el resto llega armado:
+    SELECT {consulta}
+    """
+
+    query = f"SELECT {validar_consulta_libre(consulta)}"
+
+    conn = get_conn()
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute(query)
+
+        columns = [column[0] for column in cursor.description]
+        rows = cursor.fetchall()
+        result = [dict(zip(columns, row)) for row in rows]
+
+        return result
+
+    finally:
+        cursor.close()
+        conn.close()

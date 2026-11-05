@@ -6,3 +6,7 @@ class QueryNegocioRequest(BaseModel):
     campos: List[str] = Field(..., min_length=1, description="Campos del SELECT")
     tabla: str = Field(..., description="Tabla a consultar (ej: clientes o dbo.clientes)")
     condiciones: Dict[str, str | int | float] = Field(..., min_length=1, description="Condiciones del WHERE (campo: valor), unidas con AND")
+
+
+class QueryNegocioLibreRequest(BaseModel):
+    query: str = Field(..., min_length=1, description="Lo que va despues del SELECT (ej: num_doc from negocio where doc = 2)")
