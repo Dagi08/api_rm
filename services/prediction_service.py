@@ -43,14 +43,16 @@ def obtener_prediccion(cuota_inicial: float, antiguedad_laboral: int, tipo_moned
         "models": [
             {
                 "model_name": name_model,
-                "avg_adm_pj_2024": cuota_inicial,
-                "ant_lab": antiguedad_laboral,
-                "tip_mnd": tipo_moneda,
-                "nom_zna": obtener_zona(nombre_zona),
-                "num_sol": "",
                 "documento": numero_documento,
                 "tipo_documento": tipo_documento,
-                "variables": {}
+                # El backend solo lee las variables del modelo desde este diccionario
+                "variables": {
+                    "Avg_Por_Cuo_Ini": cuota_inicial,
+                    "Ant_Lab": antiguedad_laboral,
+                    "Tip_Mnd": tipo_moneda,
+                    "Nom_Zna": obtener_zona(nombre_zona),
+                    "Num_Sol": ""
+                }
             }
         ]
     }
