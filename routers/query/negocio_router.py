@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException
-from models.query.negocio_model import QueryNegocioRequest, QueryNegocioLibreRequest
-from services.query.negocio_service import consultar_negocio, consultar_negocio_libre
+from models.query.negocio_model import QueryNegocioRequest, QueryNegocioLibreRequest, UpdateNegocioLibreRequest
+from services.query.negocio_service import consultar_negocio, consultar_negocio_libre, actualizar_negocio_libre
 
 router = APIRouter(prefix="/negocio", tags=["QUERY NEGOCIO"])
 
@@ -42,6 +42,28 @@ def ejecutar(request: QueryNegocioLibreRequest):
             "success": True,
             "rows": len(result),
             "data": result
+        }
+
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+"""
+Actualizacion libre sobre la base de Negocio, el UPDATE es fijo:
+UPDATE {query}   (query = tabla SET ... WHERE ...)
+
+"""
+
+@router.post("/update")
+def actualizar(request: UpdateNegocioLibreRequest):
+    try:
+        filas = actualizar_negocio_libre(request.query)
+
+        return {
+            "success": True,
+            "rows_affected": filas
         }
 
     except ValueError as e:

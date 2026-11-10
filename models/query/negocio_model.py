@@ -10,3 +10,7 @@ class QueryNegocioRequest(BaseModel):
 
 class QueryNegocioLibreRequest(BaseModel):
     query: str = Field(..., min_length=1, description="Lo que va despues del SELECT (ej: num_doc from negocio where doc = 2)")
+
+
+class UpdateNegocioLibreRequest(BaseModel):
+    query: str = Field(..., min_length=1, description="Lo que va despues del UPDATE (ej: dbo.clientes set estado = 'A' where num_doc = '12345678')")

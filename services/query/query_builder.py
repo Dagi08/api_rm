@@ -9,10 +9,12 @@ def validar_identificador(nombre: str) -> str:
     """
     Valida y escapa un nombre de campo o tabla.
     Permite esquema.tabla (ej: dbo.modelos) -> [dbo].[modelos]
+    y base.esquema.tabla (ej: OtraBD.dbo.modelos) -> [OtraBD].[dbo].[modelos]
+    para usar otra base de la misma instancia sin crear otra conexion
     """
     partes = nombre.strip().split(".")
 
-    if len(partes) > 2 or not all(IDENTIFICADOR.match(p) for p in partes):
+    if len(partes) > 3 or not all(IDENTIFICADOR.match(p) for p in partes):
         raise ValueError(f"Identificador no válido: {nombre}")
 
     return ".".join(f"[{p}]" for p in partes)
@@ -99,6 +101,74 @@ def ejecutar_select_libre(consulta: str, get_conn=get_connection) -> list[dict]:
         result = [dict(zip(columns, row)) for row in rows]
 
         return result
+
+    finally:
+        cursor.close()
+        conn.close()
+
+
+# Palabras que no pueden aparecer en un update libre (SET si se permite, el UPDATE ya es fijo)
+PALABRAS_PROHIBIDAS_UPDATE = re.compile(
+    r"\b(INSERT|UPDATE|DELETE|MERGE|TRUNCATE|DROP|ALTER|CREATE|INTO|EXEC|EXECUTE|"
+    r"GRANT|REVOKE|DENY|DECLARE|WAITFOR|BACKUP|RESTORE|SHUTDOWN|KILL|DBCC|USE|"
+    r"BULK|OPENROWSET|OPENQUERY|OPENDATASOURCE)\b",
+    re.IGNORECASE,
+)
+
+# Forma obligatoria: {tabla} SET ... WHERE ...
+# tabla puede ser: tabla, esquema.tabla o base.esquema.tabla (otra base de la misma instancia)
+FORMA_UPDATE = re.compile(
+    r"^([A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*){0,2})\s+SET\s+.+\s+WHERE\s+.+$",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def validar_update_libre(consulta: str) -> str:
+    """
+    Valida lo que va despues del UPDATE.
+    Debe tener la forma: tabla SET ... WHERE ...  (el WHERE es obligatorio)
+    Se revisa el texto completo, por eso tambien rechaza estas palabras dentro de un valor (ej: 'DROP')
+    """
+    consulta = consulta.strip()
+
+    if not consulta:
+        raise ValueError("La consulta está vacía")
+
+    if ";" in consulta or "--" in consulta or "/*" in consulta:
+        raise ValueError("La consulta no puede contener ';' ni comentarios")
+
+    prohibida = PALABRAS_PROHIBIDAS_UPDATE.search(consulta)
+    if prohibida:
+        raise ValueError(f"Palabra no permitida en la consulta: {prohibida.group(0)}")
+
+    if not FORMA_UPDATE.match(consulta):
+        raise ValueError("La consulta debe tener la forma: tabla SET campo = valor WHERE condicion")
+
+    return consulta
+
+
+def ejecutar_update_libre(consulta: str, get_conn=get_connection) -> int:
+    """
+    El UPDATE es fijo, el resto llega armado:
+    UPDATE {consulta}
+    Devuelve la cantidad de filas actualizadas.
+    """
+
+    query = f"UPDATE {validar_update_libre(consulta)}"
+
+    conn = get_conn()
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute(query)
+        filas = cursor.rowcount
+        conn.commit()
+
+        return filas
+
+    except Exception:
+        conn.rollback()
+        raise
 
     finally:
         cursor.close()
