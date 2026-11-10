@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException
-from models.query.riesgo_model import QueryRiesgoRequest
-from services.query.riesgo_service import consultar_riesgo
+from models.query.riesgo_model import QueryRiesgoRequest, QueryRiesgoLibreRequest, UpdateRiesgoLibreRequest
+from services.query.riesgo_service import consultar_riesgo, consultar_riesgo_libre, actualizar_riesgo_libre
 
 router = APIRouter(prefix="/riesgo", tags=["QUERY RIESGO"])
 
@@ -19,6 +19,51 @@ def consultar(request: QueryRiesgoRequest):
             "success": True,
             "rows": len(result),
             "data": result
+        }
+
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+"""
+Consulta libre sobre la base de Riesgo, el SELECT es fijo:
+SELECT {query}
+
+"""
+
+@router.post("/ejecutar")
+def ejecutar(request: QueryRiesgoLibreRequest):
+    try:
+        result = consultar_riesgo_libre(request.query)
+
+        return {
+            "success": True,
+            "rows": len(result),
+            "data": result
+        }
+
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+"""
+Actualizacion libre sobre la base de Riesgo, el UPDATE es fijo:
+UPDATE {query}   (query = tabla SET ... WHERE ...)
+
+"""
+
+@router.post("/update")
+def actualizar(request: UpdateRiesgoLibreRequest):
+    try:
+        filas = actualizar_riesgo_libre(request.query)
+
+        return {
+            "success": True,
+            "rows_affected": filas
         }
 
     except ValueError as e:
