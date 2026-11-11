@@ -15,7 +15,7 @@ import uvicorn.config
 import os
 import time
 
-app = FastAPI(title="Fasta API", version="1.0.0",servers=[{"url": "http://172.21.1.11:8006","description": "Servidor FastAPI"}])
+app = FastAPI(title="Fasta API", version="1.0.0",servers=[{"description": "Servidor FastAPI"}])
 
 logger = logging.getLogger("app_logger")
 

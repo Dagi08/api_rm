@@ -11,6 +11,12 @@ def predecir_scr_adm_pj_2024(avg_por_cuo_ini: float, ant_lab: float, tip_mnd: st
             "message": "RUC 10 detectado. Para Personas Naturales con Negocio no se proporciona score."
         }
 
+    if documento.startswith(("010", "020")):
+        return {
+            "success": False,
+            "message": "Documento con formato no válido (empieza con 010 o 020). Envíe el RUC sin el cero inicial."
+        }
+
     modelo = {
         "model_name": NAME_MODEL,
         "documento": documento,

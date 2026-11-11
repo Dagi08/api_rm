@@ -14,3 +14,7 @@ class QueryRiesgoLibreRequest(BaseModel):
 
 class UpdateRiesgoLibreRequest(BaseModel):
     query: str = Field(..., min_length=1, description="Lo que va despues del UPDATE (ej: dbo.modelos set estado = 'A' where id = 2)")
+
+
+class InsertRiesgoLibreRequest(BaseModel):
+    query: str = Field(..., min_length=1, description="Lo que va despues del INSERT INTO (ej: dbo.exc_scr (num_sol, periodo) values ('123', '2026-11-10'))")
