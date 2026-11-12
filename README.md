@@ -143,6 +143,9 @@ Compara las solicitudes de un día en **Riesgo** contra las registradas en **Neg
 | GET | `/alertas/validacion/query-riesgo` | Ejecuta solo la query de Riesgos y devuelve `df_riesgo_val` |
 | GET | `/alertas/validacion/query-negocio` | Ejecuta solo la query de Negocio y devuelve `df_val_negocio` |
 | GET | `/alertas/validacion/query-snowflake` | Ejecuta solo la query de Snowflake y devuelve `df_snowflake` |
+| GET | `/alertas/validacion/query-riesgo/csv` | Descarga en CSV el resultado completo de la query de Riesgos (`fecha`) |
+| GET | `/alertas/validacion/query-negocio/csv` | Descarga en CSV el resultado completo de la query de Negocio (`fecha`, para el `cod_mes`) |
+| GET | `/alertas/validacion/query-snowflake/csv` | Descarga en CSV el resultado completo de la query de Snowflake |
 | GET | `/alertas/validacion/preview` | Devuelve el `df_final_val` en JSON y el resumen de la comparación con Snowflake, sin enviar correo |
 | GET | `/alertas/validacion/excel` | Descarga el Excel que se adjunta en el correo, sin enviarlo |
 | GET | `/alertas/validacion/preview-correo` | Muestra en HTML el correo tal como se enviaría, sin enviarlo |

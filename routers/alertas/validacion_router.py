@@ -97,6 +97,48 @@ def query_snowflake(limite: int = Query(100, ge=1, description="Máximo de filas
         raise HTTPException(status_code=500, detail=str(e))
 
 
+def _csv_response(df, nombre: str) -> Response:
+    # Separador ';' y utf-8 con BOM para que Excel en español lo abra en columnas y con tildes
+    return Response(
+        content=df.to_csv(index=False, sep=";").encode("utf-8-sig"),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{nombre}"'}
+    )
+
+
+@router.get("/query-riesgo/csv")
+def query_riesgo_csv(fecha: date | None = Query(None, description="Fecha de creación (YYYY-MM-DD)")):
+    """Descarga en CSV el resultado completo de la query de Riesgos"""
+    try:
+        resultado = consultar_riesgo_val(fecha)
+        return _csv_response(resultado["df"], f"query_riesgo_{resultado['fecha'].strftime('%Y%m%d')}.csv")
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/query-negocio/csv")
+def query_negocio_csv(fecha: date | None = Query(None, description="Fecha de la que se toma el cod_mes (YYYY-MM-DD)")):
+    """Descarga en CSV el resultado completo de la query de Negocio"""
+    try:
+        resultado = consultar_negocio_val(fecha)
+        return _csv_response(resultado["df"], f"query_negocio_{resultado['cod_mes']}.csv")
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/query-snowflake/csv")
+def query_snowflake_csv():
+    """Descarga en CSV el resultado completo de la query de Snowflake"""
+    try:
+        resultado = consultar_snowflake_val()
+        return _csv_response(resultado["df"], f"query_snowflake_{date.today().strftime('%Y%m%d')}.csv")
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @router.get("/excel")
 def descargar_excel(fecha: date | None = Query(None, description="Fecha de creación (YYYY-MM-DD)")):
     """Descarga el Excel que se adjunta en el correo, sin enviarlo"""
