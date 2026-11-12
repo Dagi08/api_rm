@@ -35,9 +35,8 @@ Los logs se guardan en `logs/app.log` (rotación diaria, 30 días). Cada petici�
 | `SF_PRIVATE_KEY_PATH` | Ruta del archivo de la llave privada RSA (`.p8` / `.pem`) para Snowflake |
 | `SF_PRIVATE_KEY_PASSPHRASE` | Clave de la llave privada (solo si está cifrada) |
 | `SF_WAREHOUSE`, `SF_DATABASE`, `SF_SCHEMA`, `SF_ROLE` | Contexto por defecto de la sesión de Snowflake |
-| `MAIL_SERVER` | Servidor de correo interno (relay). Si está definido y `SMTP_HOST` está vacío, se usa este, con puerto `25` por defecto |
-| `SMTP_HOST`, `SMTP_PORT` | Servidor de correo; tiene prioridad sobre `MAIL_SERVER` (por defecto `smtp.office365.com` y `587`) |
-| `SMTP_USER`, `SMTP_PASSWORD` | Cuenta que envía las alertas. Solo se inicia sesión si el servidor lo pide (`AUTH`); el TLS solo se usa si el servidor lo ofrece (`STARTTLS`) |
+| `SMTP_HOST`, `SMTP_PORT` | Servidor de correo (por defecto `smtp.gmail.com` y `587`) |
+| `SMTP_USER`, `SMTP_PASSWORD` | Cuenta de Gmail que envía las alertas. `SMTP_PASSWORD` es una **contraseña de aplicación** de Google (16 letras, sin espacios), no la contraseña de la cuenta |
 | `SMTP_REMITENTE` | Dirección que aparece como remitente (opcional; por defecto `SMTP_USER`) |
 | `ALERTA_DESTINATARIOS` | Destinatarios de las alertas, separados por coma |
 
@@ -226,7 +225,8 @@ Sirve para revisar el nombre de la columna de solicitud en Negocio y si los valo
 - El cruce con Snowflake usa `INSTANCIA` y también compara como texto.
 - La query de Riesgo toma un solo día (`fecha`), mientras que la de Snowflake toma desde el lunes de la semana actual. Si se ejecuta un lunes con la fecha por defecto (domingo), las solicitudes del domingo pertenecen a la semana anterior en Snowflake y aparecerán como faltantes.
 - Aunque no haya solicitudes pendientes, el correo se envía con el resumen.
-- Si Office 365 tiene desactivado el envío SMTP con usuario y contraseña, el envío falla con un error de autenticación.
+- Si Gmail responde con un error de autenticación (`535`), revisar que `SMTP_PASSWORD` sea una contraseña de aplicación (requiere la verificación en 2 pasos activa en la cuenta).
+- Los correos enviados desde un Gmail a un dominio de empresa pueden llegar a spam o cuarentena.
 
 **Ejecución semanal (lunes)** con el Programador de tareas de Windows, desde la carpeta del proyecto:
 

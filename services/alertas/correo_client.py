@@ -5,7 +5,7 @@ from core.config import settings
 
 def enviar_correo(asunto: str, html: str, adjuntos: list[tuple[str, bytes, str]] | None = None):
     """
-    Envia un correo por SMTP (Outlook / Office 365).
+    Envia un correo por SMTP (Gmail).
     adjuntos: lista de (nombre_archivo, contenido, mime) ej: ("data.csv", b"...", "text/csv")
     """
 
