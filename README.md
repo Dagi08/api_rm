@@ -35,8 +35,9 @@ Los logs se guardan en `logs/app.log` (rotación diaria, 30 días). Cada petici�
 | `SF_PRIVATE_KEY_PATH` | Ruta del archivo de la llave privada RSA (`.p8` / `.pem`) para Snowflake |
 | `SF_PRIVATE_KEY_PASSPHRASE` | Clave de la llave privada (solo si está cifrada) |
 | `SF_WAREHOUSE`, `SF_DATABASE`, `SF_SCHEMA`, `SF_ROLE` | Contexto por defecto de la sesión de Snowflake |
-| `SMTP_HOST`, `SMTP_PORT` | Servidor de correo (por defecto `smtp.office365.com` y `587`) |
-| `SMTP_USER`, `SMTP_PASSWORD` | Cuenta que envía las alertas |
+| `MAIL_SERVER` | Servidor de correo interno (relay). Si está definido y `SMTP_HOST` está vacío, se usa este, con puerto `25` por defecto |
+| `SMTP_HOST`, `SMTP_PORT` | Servidor de correo; tiene prioridad sobre `MAIL_SERVER` (por defecto `smtp.office365.com` y `587`) |
+| `SMTP_USER`, `SMTP_PASSWORD` | Cuenta que envía las alertas. Solo se inicia sesión si el servidor lo pide (`AUTH`); el TLS solo se usa si el servidor lo ofrece (`STARTTLS`) |
 | `SMTP_REMITENTE` | Dirección que aparece como remitente (opcional; por defecto `SMTP_USER`) |
 | `ALERTA_DESTINATARIOS` | Destinatarios de las alertas, separados por coma |
 

@@ -28,7 +28,22 @@ def enviar_correo(asunto: str, html: str, adjuntos: list[tuple[str, bytes, str]]
     if not settings.SMTP_PORT.isdigit():
         raise Exception(f"SMTP_PORT debe ser un número (ej: 587). Valor actual: '{settings.SMTP_PORT}'")
 
-    with smtplib.SMTP(settings.SMTP_HOST, int(settings.SMTP_PORT)) as smtp:
-        smtp.starttls()
-        smtp.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
-        smtp.send_message(msg)
+    try:
+        with smtplib.SMTP(settings.SMTP_HOST, int(settings.SMTP_PORT), timeout=60) as smtp:
+            smtp.ehlo()
+
+            # TLS solo si el servidor lo ofrece (un relay interno puede no tenerlo)
+            if smtp.has_extn("starttls"):
+                smtp.starttls()
+                smtp.ehlo()
+
+            # Login solo si el servidor lo pide y hay credenciales
+            if smtp.has_extn("auth") and settings.SMTP_USER and settings.SMTP_PASSWORD:
+                smtp.login(settings.SMTP_USER.strip(), settings.SMTP_PASSWORD)
+
+            smtp.send_message(msg)
+
+    except (TimeoutError, ConnectionError, OSError) as e:
+        if isinstance(e, smtplib.SMTPException):
+            raise
+        raise Exception(f"No se pudo conectar al servidor de correo {settings.SMTP_HOST}:{settings.SMTP_PORT} ({e})")
