@@ -38,3 +38,4 @@ Desktop.ini
 # Local configuration
 *.local
 *.user
+*.p8

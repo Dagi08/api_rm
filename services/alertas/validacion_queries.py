@@ -51,7 +51,7 @@ SELECT S.INSTANCIA,
 # -------- SERVIDOR ANALITICA (conexion NEG_DB_*) --------
 # Parametro: cod_mes (YYYYMM)
 QUERY_NEGOCIO_VAL = """
-select * from [Negocio].[dbo].[SOL_TPO_GES]
+select num_sol as 'solicitud' from [Negocio].[dbo].[SOL_TPO_GES]
 where cod_mes = ?
   and Est_Ing = 'Credimaf'
 """
