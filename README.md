@@ -128,6 +128,7 @@ Compara las solicitudes de un día en **Riesgo** contra las registradas en **Neg
 
 | Método | Ruta | Qué hace |
 |---|---|---|
+| GET | `/alertas/validacion/preview-querys` | Devuelve el resultado de las 2 querys (`df_riesgo_val` y `df_val_negocio`) por separado, sin enviar correo |
 | GET | `/alertas/validacion/preview` | Devuelve el `df_final_val` en JSON, sin enviar correo |
 | GET | `/alertas/validacion/preview-correo` | Muestra en HTML el correo tal como se enviaría, sin enviarlo |
 | POST | `/alertas/validacion/ejecutar` | Ejecuta el proceso y envía el correo, con el resultado adjunto en CSV |
@@ -139,6 +140,24 @@ GET /alertas/validacion/preview?fecha=2026-11-11
 ```
 
 Respuesta de `/preview`: `{"fecha", "cod_mes", "rows_riesgo", "rows_negocio", "rows_final", "data": [...]}`.
+
+`/preview-querys` acepta además `limite` (por defecto `100`): máximo de filas que se muestran por query. `rows` siempre indica el total de filas que trajo la query.
+
+```
+GET /alertas/validacion/preview-querys?fecha=2026-11-11&limite=1000
+```
+
+```json
+{
+  "success": true,
+  "fecha": "2026-11-11",
+  "cod_mes": 202611,
+  "df_riesgo_val":  { "rows": 25, "columnas": ["solicitud", "..."], "data": [ ... ] },
+  "df_val_negocio": { "rows": 3400, "columnas": ["Solicitud", "..."], "data": [ ... ] }
+}
+```
+
+Sirve para revisar el nombre de la columna de solicitud en Negocio y si los valores tienen el mismo formato en ambas bases antes de enviar el correo.
 
 **Notas**
 

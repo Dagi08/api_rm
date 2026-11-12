@@ -33,6 +33,34 @@ def preview(fecha: date | None = Query(None, description="Fecha de creación (YY
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@router.get("/preview-querys")
+def preview_querys(
+    fecha: date | None = Query(None, description="Fecha de creación (YYYY-MM-DD)"),
+    limite: int = Query(100, ge=1, description="Máximo de filas a mostrar por query"),
+    ):
+    """Devuelve el resultado de las 2 querys (df_riesgo_val y df_val_negocio), sin enviar correo"""
+    try:
+        resultado = generar_validacion(fecha)
+
+        def _resumen(df):
+            return {
+                "rows": len(df),
+                "columnas": list(df.columns),
+                "data": json.loads(df.head(limite).to_json(orient="records", date_format="iso"))
+            }
+
+        return {
+            "success": True,
+            "fecha": resultado["fecha"].isoformat(),
+            "cod_mes": resultado["cod_mes"],
+            "df_riesgo_val": _resumen(resultado["df_riesgo_val"]),
+            "df_val_negocio": _resumen(resultado["df_val_negocio"])
+        }
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @router.get("/preview-correo", response_class=HTMLResponse)
 def preview_correo(fecha: date | None = Query(None, description="Fecha de creación (YYYY-MM-DD)")):
     """Muestra el correo tal como se enviaria, sin enviarlo"""
