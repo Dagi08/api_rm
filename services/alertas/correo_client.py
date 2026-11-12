@@ -25,6 +25,9 @@ def enviar_correo(asunto: str, html: str, adjuntos: list[tuple[str, bytes, str]]
         maintype, subtype = mime.split("/")
         msg.add_attachment(contenido, maintype=maintype, subtype=subtype, filename=nombre)
 
+    if not settings.SMTP_PORT.isdigit():
+        raise Exception(f"SMTP_PORT debe ser un número (ej: 587). Valor actual: '{settings.SMTP_PORT}'")
+
     with smtplib.SMTP(settings.SMTP_HOST, int(settings.SMTP_PORT)) as smtp:
         smtp.starttls()
         smtp.login(settings.SMTP_USER, settings.SMTP_PASSWORD)

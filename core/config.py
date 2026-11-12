@@ -45,8 +45,8 @@ class Settings:
     SF_ROLE = os.getenv("SF_ROLE")
 
     #Correo de alertas (Outlook / Office 365)
-    SMTP_HOST = os.getenv("SMTP_HOST", "smtp.office365.com")
-    SMTP_PORT = os.getenv("SMTP_PORT", "587")
+    SMTP_HOST = (os.getenv("SMTP_HOST") or "").strip() or "smtp.office365.com"
+    SMTP_PORT = (os.getenv("SMTP_PORT") or "").strip() or "587"
     SMTP_USER = os.getenv("SMTP_USER")
     SMTP_PASSWORD = os.getenv("SMTP_PASSWORD")
     SMTP_REMITENTE = os.getenv("SMTP_REMITENTE")
