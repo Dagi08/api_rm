@@ -34,6 +34,14 @@ class Settings:
     CORE_URL = os.getenv("CORE_URL")  #Obtener ID de la prediccion
     PRED_URL_TEMPLATE = os.getenv("PRED_URL_TEMPLATE") #Buscar la predicion por la ID generada
 
+    #Correo de alertas (Outlook / Office 365)
+    SMTP_HOST = os.getenv("SMTP_HOST", "smtp.office365.com")
+    SMTP_PORT = os.getenv("SMTP_PORT", "587")
+    SMTP_USER = os.getenv("SMTP_USER")
+    SMTP_PASSWORD = os.getenv("SMTP_PASSWORD")
+    SMTP_REMITENTE = os.getenv("SMTP_REMITENTE")
+    ALERTA_DESTINATARIOS = os.getenv("ALERTA_DESTINATARIOS") #Separados por coma
+
 
 settings = Settings()
 

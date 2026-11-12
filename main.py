@@ -7,6 +7,7 @@ from routers.averageSales_router import router as verage_sales_router
 from routers.agenteSw_router import router as snowflake_router
 from routers.modelos import router as modelos_router
 from routers.query import router as query_router
+from routers.alertas import router as alertas_router
 
 from logging.handlers import TimedRotatingFileHandler
 import logging
@@ -48,6 +49,7 @@ app.include_router(verage_sales_router)
 app.include_router(snowflake_router)
 app.include_router(modelos_router)
 app.include_router(query_router)
+app.include_router(alertas_router)
 
 import os
 import tempfile
