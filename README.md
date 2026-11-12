@@ -156,13 +156,16 @@ GET /alertas/validacion/preview?fecha=2026-11-11
 
 Respuesta de `/preview`: `{"fecha", "cod_mes", "rows_riesgo", "rows_negocio", "rows_final", "resumen_snowflake": {...}, "data": [...]}`.
 
-**Resumen de la comparación con Snowflake** (se cuentan solicitudes únicas, salvo las filas):
+**Resumen de la comparación con Snowflake.** La comparación y la diferencia se hacen con valores **únicos**: si una solicitud o instancia tiene varias filas, se toma la más reciente (`fech_creacion` en Riesgo, `FECHA_CARGA` en Snowflake).
 
 | Indicador | Significado |
 |---|---|
-| `filas_df_final` / `solicitudes_df_final` | Filas y solicitudes únicas de `df_final_val` |
-| `filas_snowflake` / `instancias_snowflake` | Filas e instancias únicas de `df_snowflake` |
-| `diferencia` | `solicitudes_df_final - instancias_snowflake` |
+| `filas_df_final` | Filas de `df_final_val` |
+| `solicitudes_unicas_df_final` | Solicitudes distintas en `df_final_val` |
+| `solicitudes_duplicadas_df_final` | Solicitudes que aparecen en más de una fila |
+| `filas_duplicadas_df_final` | Filas sobrantes por esas repeticiones (`filas - únicas`) |
+| `filas_snowflake`, `instancias_unicas_snowflake`, `instancias_duplicadas_snowflake`, `filas_duplicadas_snowflake` | Lo mismo para `df_snowflake` |
+| `diferencia` | `solicitudes_unicas_df_final - instancias_unicas_snowflake` |
 | `en_ambos` | Solicitudes que están en los dos |
 | `faltan_en_snowflake` | Solicitudes de `df_final_val` que no están en Snowflake |
 | `solo_en_snowflake` | Instancias de Snowflake que no están en `df_final_val` |
@@ -172,11 +175,13 @@ Respuesta de `/preview`: `{"fecha", "cod_mes", "rows_riesgo", "rows_negocio", "r
 | Hoja | Contenido |
 |---|---|
 | `resumen` | Los indicadores de la tabla anterior |
-| `df_final_val` | Solicitudes de Riesgo no encontradas en Negocio |
-| `snowflake` | Resultado de la query de Snowflake |
-| `union` | Ambos df unidos por `clave_cruce`; la columna `estado` indica `ambos`, `solo_df_final` o `solo_snowflake` |
-| `faltan_en_snowflake` | Filas de `df_final_val` que no están en Snowflake |
-| `solo_en_snowflake` | Filas de Snowflake que no están en `df_final_val` |
+| `df_final_val` | Solicitudes de Riesgo no encontradas en Negocio (todas las filas, con repeticiones) |
+| `snowflake` | Resultado de la query de Snowflake (todas las filas) |
+| `union` | Ambos df unidos por `clave_cruce`, una fila por solicitud/instancia; la columna `estado` indica `ambos`, `solo_df_final` o `solo_snowflake` |
+| `faltan_en_snowflake` | Solicitudes de `df_final_val` que no están en Snowflake (una fila por solicitud) |
+| `solo_en_snowflake` | Instancias de Snowflake que no están en `df_final_val` (una fila por instancia) |
+
+Una solicitud se repite en `df_final_val` porque en Riesgo se evalúa varias veces (cada evaluación tiene su propio `ident_pwc_solicitud`) y porque el cliente puede tener más de un empleador (`ruc_empleador`).
 
 El correo muestra el resumen y la tabla de solicitudes que faltan en Snowflake; el detalle completo va en el Excel.
 

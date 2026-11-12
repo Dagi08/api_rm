@@ -104,12 +104,29 @@ def consultar_snowflake_val() -> dict:
     }
 
 
+def _una_fila_por_clave(df: pd.DataFrame, col_fecha: str) -> pd.DataFrame:
+    """Deja una fila por _clave: la mas reciente segun col_fecha (si existe)"""
+    col = next((c for c in df.columns if c.lower() == col_fecha), None)
+
+    if col:
+        df = df.sort_values(col, ascending=False, kind="stable")
+
+    return df.drop_duplicates("_clave", keep="first")
+
+
+def _conteo_claves(df: pd.DataFrame) -> tuple[int, int, int]:
+    """(filas, claves unicas, claves que aparecen en mas de una fila)"""
+    repeticiones = df["_clave"].value_counts()
+    return len(df), len(repeticiones), int((repeticiones > 1).sum())
+
+
 def comparar_con_snowflake(df_final_val: pd.DataFrame, df_snowflake: pd.DataFrame) -> dict:
     """
-    Cruza df_final_val.solicitud con df_snowflake.INSTANCIA
-    - df_union: ambos df unidos, con la columna 'estado' (ambos / solo_df_final / solo_snowflake)
-    - df_faltan_snowflake: filas de df_final_val que no estan en Snowflake
-    - df_solo_snowflake: filas de Snowflake que no estan en df_final_val
+    Cruza df_final_val.solicitud con df_snowflake.INSTANCIA, usando solo valores unicos
+    (si una solicitud/instancia tiene varias filas, se toma la mas reciente)
+    - df_union: ambos df unidos, una fila por clave, con la columna 'estado' (ambos / solo_df_final / solo_snowflake)
+    - df_faltan_snowflake: solicitudes de df_final_val que no estan en Snowflake
+    - df_solo_snowflake: instancias de Snowflake que no estan en df_final_val
     """
 
     final = df_final_val.copy()
@@ -117,6 +134,13 @@ def comparar_con_snowflake(df_final_val: pd.DataFrame, df_snowflake: pd.DataFram
 
     final["_clave"] = _normalizar(final[_columna_solicitud(final, "df_final_val")]) if not final.empty else pd.Series(dtype=str)
     snow["_clave"] = _normalizar(snow[_buscar_columna(snow, COL_INSTANCIA, "df_snowflake")]) if not snow.empty else pd.Series(dtype=str)
+
+    filas_final, unicas_final, duplicadas_final = _conteo_claves(final)
+    filas_snow, unicas_snow, duplicadas_snow = _conteo_claves(snow)
+
+    # Una fila por solicitud (ultima evaluacion) y por instancia (ultima carga)
+    final = _una_fila_por_clave(final, "fech_creacion")
+    snow = _una_fila_por_clave(snow, "fecha_carga")
 
     claves_final = set(final["_clave"])
     claves_snow = set(snow["_clave"])
@@ -131,14 +155,18 @@ def comparar_con_snowflake(df_final_val: pd.DataFrame, df_snowflake: pd.DataFram
     df_solo_snowflake = snow[~snow["_clave"].isin(claves_final)].drop(columns="_clave").reset_index(drop=True)
 
     resumen = {
-        "filas_df_final": len(df_final_val),
-        "solicitudes_df_final": len(claves_final),
-        "filas_snowflake": len(df_snowflake),
-        "instancias_snowflake": len(claves_snow),
+        "filas_df_final": filas_final,
+        "solicitudes_unicas_df_final": unicas_final,
+        "solicitudes_duplicadas_df_final": duplicadas_final,
+        "filas_duplicadas_df_final": filas_final - unicas_final,
+        "filas_snowflake": filas_snow,
+        "instancias_unicas_snowflake": unicas_snow,
+        "instancias_duplicadas_snowflake": duplicadas_snow,
+        "filas_duplicadas_snowflake": filas_snow - unicas_snow,
         "en_ambos": len(claves_final & claves_snow),
         "faltan_en_snowflake": len(claves_final - claves_snow),
         "solo_en_snowflake": len(claves_snow - claves_final),
-        "diferencia": len(claves_final) - len(claves_snow),
+        "diferencia": unicas_final - unicas_snow,
     }
 
     return {
@@ -258,9 +286,9 @@ def armar_correo(resultado: dict) -> tuple[str, str]:
         </ul>
         <p><b>Comparación con Snowflake (semana actual)</b></p>
         <ul>
-            <li><b>Solicitudes en df_final_val:</b> {resumen["solicitudes_df_final"]}</li>
-            <li><b>Instancias en Snowflake:</b> {resumen["instancias_snowflake"]}</li>
-            <li><b>Diferencia:</b> {resumen["diferencia"]}</li>
+            <li><b>df_final_val:</b> {resumen["filas_df_final"]} filas | {resumen["solicitudes_unicas_df_final"]} solicitudes únicas | {resumen["solicitudes_duplicadas_df_final"]} solicitudes duplicadas ({resumen["filas_duplicadas_df_final"]} filas repetidas)</li>
+            <li><b>Snowflake:</b> {resumen["filas_snowflake"]} filas | {resumen["instancias_unicas_snowflake"]} instancias únicas | {resumen["instancias_duplicadas_snowflake"]} instancias duplicadas ({resumen["filas_duplicadas_snowflake"]} filas repetidas)</li>
+            <li><b>Diferencia (únicos):</b> {resumen["diferencia"]}</li>
             <li><b>En ambos:</b> {resumen["en_ambos"]}</li>
             <li><b>Faltan en Snowflake:</b> {resumen["faltan_en_snowflake"]}</li>
             <li><b>Solo en Snowflake:</b> {resumen["solo_en_snowflake"]}</li>
