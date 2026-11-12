@@ -130,12 +130,12 @@ concat('riesgo.dbo.exc_scr (num_sol, periodo, Cod_mes) values (''', variables('n
 
 ### Alertas de validación — `/alertas/validacion`
 
-Compara las solicitudes de un día en **Riesgo** contra las registradas en **Negocio**, cruza las que faltan con **Snowflake** y envía el resultado por correo con un Excel adjunto.
+Compara las solicitudes de una **semana** (lunes a domingo) en **Riesgo** contra las registradas en **Negocio**, cruza las que faltan con **Snowflake** y envía el resultado por correo con un Excel adjunto. Las tres querys usan la misma semana.
 
-1. `df_riesgo_val`: solicitudes del servicio `26201` con categoría laboral `1`, `4` o `5`, creadas en `fecha` (servidor de Riesgo).
-2. `df_val_negocio`: `Negocio.dbo.SOL_TPO_GES` con `Est_Ing = 'Credimaf'` y el `cod_mes` de `fecha` (servidor de Negocio).
+1. `df_riesgo_val`: solicitudes del servicio `26201` con categoría laboral `1`, `4` o `5`, con `fech_creacion` dentro de la semana (servidor de Riesgo).
+2. `df_val_negocio`: `Negocio.dbo.SOL_TPO_GES` con `Est_Ing = 'Credimaf'` y los `cod_mes` de la semana; si la semana cruza de mes, se consultan los dos (servidor de Negocio).
 3. `df_final_val`: filas de `df_riesgo_val` cuya `solicitud` **no** está en `df_val_negocio`.
-4. `df_snowflake`: `DB_DEV.SC_SLV_RIESGOS.AGT_SAGI_BT_SOLICITUD` (con el nombre de `AGT_SAGI_BT_PERSONA`) cargadas desde el lunes de la semana actual (`FECHA_CARGA >= DATE_TRUNC('week', CURRENT_DATE())`).
+4. `df_snowflake`: `DB_DEV.SC_SLV_RIESGOS.AGT_SAGI_BT_SOLICITUD` (con el nombre de `AGT_SAGI_BT_PERSONA`) con `FECHA_CARGA` dentro de la semana.
 5. Comparación: `df_final_val.solicitud` contra `df_snowflake.INSTANCIA`.
 
 | Método | Ruta | Qué hace |
@@ -143,21 +143,21 @@ Compara las solicitudes de un día en **Riesgo** contra las registradas en **Neg
 | GET | `/alertas/validacion/query-riesgo` | Ejecuta solo la query de Riesgos y devuelve `df_riesgo_val` |
 | GET | `/alertas/validacion/query-negocio` | Ejecuta solo la query de Negocio y devuelve `df_val_negocio` |
 | GET | `/alertas/validacion/query-snowflake` | Ejecuta solo la query de Snowflake y devuelve `df_snowflake` |
-| GET | `/alertas/validacion/query-riesgo/csv` | Descarga en CSV el resultado completo de la query de Riesgos (`fecha`) |
-| GET | `/alertas/validacion/query-negocio/csv` | Descarga en CSV el resultado completo de la query de Negocio (`fecha`, para el `cod_mes`) |
+| GET | `/alertas/validacion/query-riesgo/csv` | Descarga en CSV el resultado completo de la query de Riesgos |
+| GET | `/alertas/validacion/query-negocio/csv` | Descarga en CSV el resultado completo de la query de Negocio |
 | GET | `/alertas/validacion/query-snowflake/csv` | Descarga en CSV el resultado completo de la query de Snowflake |
 | GET | `/alertas/validacion/preview` | Devuelve el `df_final_val` en JSON y el resumen de la comparación con Snowflake, sin enviar correo |
 | GET | `/alertas/validacion/excel` | Descarga el Excel que se adjunta en el correo, sin enviarlo |
 | GET | `/alertas/validacion/preview-correo` | Muestra en HTML el correo tal como se enviaría, sin enviarlo |
 | POST | `/alertas/validacion/ejecutar` | Ejecuta el proceso y envía el correo, con el Excel adjunto |
 
-Parámetro opcional `fecha` (`YYYY-MM-DD`): fecha de creación de las solicitudes. Si no se envía, se toma el día anterior.
+Parámetro opcional `fecha` (`YYYY-MM-DD`) en todos los endpoints: **cualquier día** de la semana a validar; se toma la semana de lunes a domingo que lo contiene. Si no se envía, se usa el día anterior: ejecutado un lunes, valida la semana anterior completa; ejecutado otro día, la semana en curso hasta ese momento.
 
 ```
-GET /alertas/validacion/preview?fecha=2026-11-11
+GET /alertas/validacion/preview?fecha=2026-11-11      -> semana del 09/11/2026 al 15/11/2026
 ```
 
-Respuesta de `/preview`: `{"fecha", "cod_mes", "rows_riesgo", "rows_negocio", "rows_final", "resumen_snowflake": {...}, "data": [...]}`.
+Respuesta de `/preview`: `{"fecha_inicio", "fecha_fin", "cod_meses", "rows_riesgo", "rows_negocio", "rows_final", "resumen_snowflake": {...}, "data": [...]}`.
 
 **Resumen de la comparación con Snowflake.** La comparación y la diferencia se hacen con valores **únicos**: si una solicitud o instancia tiene varias filas, se toma la más reciente (`fech_creacion` en Riesgo, `FECHA_CARGA` en Snowflake).
 
@@ -173,7 +173,7 @@ Respuesta de `/preview`: `{"fecha", "cod_mes", "rows_riesgo", "rows_negocio", "r
 | `faltan_en_snowflake` | Solicitudes de `df_final_val` que no están en Snowflake |
 | `solo_en_snowflake` | Instancias de Snowflake que no están en `df_final_val` |
 
-**Excel** (`validacion_YYYYMMDD.xlsx`), una hoja por cada uno:
+**Excel** (`validacion_<lunes>_<domingo>.xlsx`, ej. `validacion_20261109_20261115.xlsx`), una hoja por cada uno:
 
 | Hoja | Contenido |
 |---|---|
@@ -190,7 +190,7 @@ El correo muestra el resumen y la tabla de solicitudes que faltan en Snowflake; 
 
 **Validar cada query por separado**
 
-`/query-riesgo`, `/query-negocio` y `/query-snowflake` aceptan además `limite` (por defecto `100`): máximo de filas que se muestran. `rows` siempre indica el total de filas que trajo la query. En `/query-negocio`, `fecha` solo se usa para obtener el `cod_mes`.
+`/query-riesgo`, `/query-negocio` y `/query-snowflake` aceptan además `limite` (por defecto `100`): máximo de filas que se muestran. `rows` siempre indica el total de filas que trajo la query. Los CSV (`/csv`) traen todas las filas, separadas por `;`.
 
 ```
 GET /alertas/validacion/query-riesgo?fecha=2026-11-11&limite=1000
@@ -199,8 +199,9 @@ GET /alertas/validacion/query-riesgo?fecha=2026-11-11&limite=1000
 ```json
 {
   "success": true,
-  "fecha": "2026-11-11",
-  "query": "select a.solicitud, ... and year(a.fech_creacion) = 2026 and month(a.fech_creacion) = 11 and day(a.fech_creacion) = 11 ...",
+  "fecha_inicio": "2026-11-09",
+  "fecha_fin": "2026-11-15",
+  "query": "select a.solicitud, ... and a.fech_creacion >= '2026-11-09 00:00:00' and a.fech_creacion < '2026-11-16 00:00:00' ...",
   "rows": 25,
   "columnas": ["solicitud", "..."],
   "data": [ ... ]
@@ -214,11 +215,12 @@ GET /alertas/validacion/query-negocio?fecha=2026-11-11&limite=1000
 ```json
 {
   "success": true,
-  "fecha": "2026-11-11",
-  "cod_mes": 202611,
-  "query": "select * from [Negocio].[dbo].[SOL_TPO_GES] where cod_mes = 202611 and Est_Ing = 'Credimaf'",
+  "fecha_inicio": "2026-11-09",
+  "fecha_fin": "2026-11-15",
+  "cod_meses": [202611],
+  "query": "select num_sol as 'solicitud' from [Negocio].[dbo].[SOL_TPO_GES] where cod_mes in (202611) and Est_Ing = 'Credimaf'",
   "rows": 3400,
-  "columnas": ["Solicitud", "..."],
+  "columnas": ["solicitud"],
   "data": [ ... ]
 }
 ```
@@ -231,7 +233,7 @@ Sirve para revisar el nombre de la columna de solicitud en Negocio y si los valo
 
 - El cruce usa la columna `solicitud` en ambos resultados (sin importar mayúsculas) y compara los valores como texto. Si en una base vienen con ceros a la izquierda y en la otra no, no coinciden.
 - El cruce con Snowflake usa `INSTANCIA` y también compara como texto.
-- La query de Riesgo toma un solo día (`fecha`), mientras que la de Snowflake toma desde el lunes de la semana actual. Si se ejecuta un lunes con la fecha por defecto (domingo), las solicitudes del domingo pertenecen a la semana anterior en Snowflake y aparecerán como faltantes.
+- Riesgo filtra la semana por `fech_creacion` (fecha de la evaluación) y Snowflake por `FECHA_CARGA`. Una solicitud evaluada el domingo y cargada en Snowflake el lunes queda en semanas distintas y puede aparecer como faltante.
 - Aunque no haya solicitudes pendientes, el correo se envía con el resumen.
 - Si Gmail responde con un error de autenticación (`535`), revisar que `SMTP_PASSWORD` sea una contraseña de aplicación (requiere la verificación en 2 pasos activa en la cuenta).
 - Los correos enviados desde un Gmail a un dominio de empresa pueden llegar a spam o cuarentena.

@@ -55,52 +55,77 @@ def _normalizar(serie: pd.Series) -> pd.Series:
 
 
 def _query_con_valores(query: str, params: tuple) -> str:
-    # Solo para mostrar: reemplaza cada ? por su valor (se ejecuta siempre parametrizada)
+    # Solo para mostrar: reemplaza cada ? / %s por su valor (se ejecuta siempre parametrizada)
     for valor in params:
-        query = query.replace("?", str(valor), 1)
+        texto = str(valor) if isinstance(valor, int) else f"'{valor}'"
+        marcador = "?" if "?" in query else "%s"
+        query = query.replace(marcador, texto, 1)
 
     return query.strip()
 
 
-def _fecha_proceso(fecha: date | None) -> date:
-    # Si no se envia fecha, toma el dia anterior
-    return fecha or (date.today() - timedelta(days=1))
+def semana(fecha: date | None = None) -> tuple[date, date]:
+    """
+    Semana (lunes a domingo) que contiene a fecha.
+    Si no se envia fecha, toma el dia anterior: ejecutado un lunes, valida la semana anterior completa
+    """
+    fecha = fecha or (date.today() - timedelta(days=1))
+    inicio = fecha - timedelta(days=fecha.weekday())
+
+    return inicio, inicio + timedelta(days=6)
+
+
+def _rango(fecha: date | None) -> tuple[date, date, datetime, datetime]:
+    # (lunes, domingo, desde, hasta) -> las querys usan: >= desde y < hasta (domingo + 1)
+    inicio, fin = semana(fecha)
+    desde = datetime.combine(inicio, datetime.min.time())
+    hasta = datetime.combine(fin + timedelta(days=1), datetime.min.time())
+
+    return inicio, fin, desde, hasta
 
 
 def consultar_riesgo_val(fecha: date | None = None) -> dict:
-    """df_riesgo_val: solicitudes del servidor Riesgos (linked server) de la fecha indicada"""
+    """df_riesgo_val: solicitudes del servidor Riesgos (linked server) de la semana de fecha"""
 
-    fecha = _fecha_proceso(fecha)
-    params = (fecha.year, fecha.month, fecha.day)
+    inicio, fin, desde, hasta = _rango(fecha)
+    params = (desde, hasta)
 
     return {
-        "fecha": fecha,
+        "fecha_inicio": inicio,
+        "fecha_fin": fin,
         "query": _query_con_valores(QUERY_RIESGO_VAL, params),
         "df": _consultar_df(get_connection, QUERY_RIESGO_VAL, params),
     }
 
 
 def consultar_negocio_val(fecha: date | None = None) -> dict:
-    """df_val_negocio: SOL_TPO_GES del cod_mes de la fecha indicada"""
+    """df_val_negocio: SOL_TPO_GES de los cod_mes de la semana de fecha (pueden ser 2 si cruza de mes)"""
 
-    fecha = _fecha_proceso(fecha)
-    cod_mes = int(fecha.strftime("%Y%m"))
-    params = (cod_mes,)
+    inicio, fin, _, _ = _rango(fecha)
+    cod_meses = sorted({int((inicio + timedelta(days=i)).strftime("%Y%m")) for i in range(7)})
+    query = QUERY_NEGOCIO_VAL.format(cod_meses=", ".join("?" * len(cod_meses)))
+    params = tuple(cod_meses)
 
     return {
-        "fecha": fecha,
-        "cod_mes": cod_mes,
-        "query": _query_con_valores(QUERY_NEGOCIO_VAL, params),
-        "df": _consultar_df(get_connection_negocio, QUERY_NEGOCIO_VAL, params),
+        "fecha_inicio": inicio,
+        "fecha_fin": fin,
+        "cod_meses": cod_meses,
+        "query": _query_con_valores(query, params),
+        "df": _consultar_df(get_connection_negocio, query, params),
     }
 
 
-def consultar_snowflake_val() -> dict:
-    """df_snowflake: solicitudes cargadas en Snowflake desde el inicio de la semana actual"""
+def consultar_snowflake_val(fecha: date | None = None) -> dict:
+    """df_snowflake: solicitudes cargadas en Snowflake en la semana de fecha"""
+
+    inicio, fin, desde, hasta = _rango(fecha)
+    params = (desde, hasta)
 
     return {
-        "query": QUERY_SNOWFLAKE_VAL.strip(),
-        "df": _consultar_df(get_connection_snowflake, QUERY_SNOWFLAKE_VAL),
+        "fecha_inicio": inicio,
+        "fecha_fin": fin,
+        "query": _query_con_valores(QUERY_SNOWFLAKE_VAL, params),
+        "df": _consultar_df(get_connection_snowflake, QUERY_SNOWFLAKE_VAL, params),
     }
 
 
@@ -179,15 +204,16 @@ def comparar_con_snowflake(df_final_val: pd.DataFrame, df_snowflake: pd.DataFram
 
 def generar_validacion(fecha: date | None = None) -> dict:
     """
-    1. df_riesgo_val: solicitudes del servidor Riesgos de la fecha indicada
-    2. df_val_negocio: SOL_TPO_GES del cod_mes de esa fecha
+    Todo sobre la misma semana (lunes a domingo) que contiene a fecha:
+    1. df_riesgo_val: solicitudes del servidor Riesgos
+    2. df_val_negocio: SOL_TPO_GES de los cod_mes de la semana
     3. df_final_val: solicitudes de riesgo que NO estan en negocio
-    4. df_snowflake: solicitudes de Snowflake de la semana actual
+    4. df_snowflake: solicitudes cargadas en Snowflake
     5. comparacion: df_final_val vs df_snowflake (resumen, union y faltantes)
     """
 
     riesgo = consultar_riesgo_val(fecha)
-    negocio = consultar_negocio_val(riesgo["fecha"])
+    negocio = consultar_negocio_val(fecha)
 
     df_riesgo_val = riesgo["df"]
     df_val_negocio = negocio["df"]
@@ -203,11 +229,12 @@ def generar_validacion(fecha: date | None = None) -> dict:
         df_final_val = df_riesgo_val[~encontrados]
 
     df_final_val = df_final_val.reset_index(drop=True)
-    df_snowflake = consultar_snowflake_val()["df"]
+    df_snowflake = consultar_snowflake_val(fecha)["df"]
 
     return {
-        "fecha": riesgo["fecha"],
-        "cod_mes": negocio["cod_mes"],
+        "fecha_inicio": riesgo["fecha_inicio"],
+        "fecha_fin": riesgo["fecha_fin"],
+        "cod_meses": negocio["cod_meses"],
         "df_riesgo_val": df_riesgo_val,
         "df_val_negocio": df_val_negocio,
         "df_final_val": df_final_val,
@@ -257,16 +284,16 @@ def generar_excel(resultado: dict) -> bytes:
 
 
 def nombre_excel(resultado: dict) -> str:
-    return f"validacion_{resultado['fecha'].strftime('%Y%m%d')}.xlsx"
+    return f"validacion_{resultado['fecha_inicio'].strftime('%Y%m%d')}_{resultado['fecha_fin'].strftime('%Y%m%d')}.xlsx"
 
 
 def armar_correo(resultado: dict) -> tuple[str, str]:
     df_final_val = resultado["df_final_val"]
     resumen = resultado["comparacion"]["resumen"]
     df_faltan = resultado["comparacion"]["df_faltan_snowflake"]
-    fecha = resultado["fecha"].strftime("%d/%m/%Y")
+    periodo = f"{resultado['fecha_inicio'].strftime('%d/%m/%Y')} al {resultado['fecha_fin'].strftime('%d/%m/%Y')}"
 
-    asunto = f"Alerta validación solicitudes {fecha} - {resumen['faltan_en_snowflake']} no encontradas en Snowflake"
+    asunto = f"Alerta validación solicitudes {periodo} - {resumen['faltan_en_snowflake']} no encontradas en Snowflake"
 
     if df_faltan.empty:
         tabla = "<p>No hay solicitudes faltantes: todas las de df_final_val se encontraron en Snowflake.</p>"
@@ -278,13 +305,13 @@ def armar_correo(resultado: dict) -> tuple[str, str]:
     <body style="font-family: Calibri, Arial, sans-serif; font-size: 13px;">
         <p>Resultado del proceso de validación de solicitudes.</p>
         <ul>
-            <li><b>Fecha de creación:</b> {fecha}</li>
-            <li><b>Cod. mes Negocio:</b> {resultado["cod_mes"]}</li>
+            <li><b>Semana:</b> {periodo}</li>
+            <li><b>Cod. mes Negocio:</b> {", ".join(str(m) for m in resultado["cod_meses"])}</li>
             <li><b>Solicitudes en Riesgos:</b> {len(resultado["df_riesgo_val"])}</li>
             <li><b>Registros en Negocio:</b> {len(resultado["df_val_negocio"])}</li>
             <li><b>Solicitudes no encontradas en Negocio (df_final_val):</b> {len(df_final_val)}</li>
         </ul>
-        <p><b>Comparación con Snowflake (semana actual)</b></p>
+        <p><b>Comparación con Snowflake (misma semana)</b></p>
         <ul>
             <li><b>df_final_val:</b> {resumen["filas_df_final"]} filas | {resumen["solicitudes_unicas_df_final"]} solicitudes únicas | {resumen["solicitudes_duplicadas_df_final"]} solicitudes duplicadas ({resumen["filas_duplicadas_df_final"]} filas repetidas)</li>
             <li><b>Snowflake:</b> {resumen["filas_snowflake"]} filas | {resumen["instancias_unicas_snowflake"]} instancias únicas | {resumen["instancias_duplicadas_snowflake"]} instancias duplicadas ({resumen["filas_duplicadas_snowflake"]} filas repetidas)</li>
@@ -315,7 +342,8 @@ def ejecutar_validacion(fecha: date | None = None) -> dict:
 
     return {
         "success": True,
-        "fecha": resultado["fecha"].isoformat(),
+        "fecha_inicio": resultado["fecha_inicio"].isoformat(),
+        "fecha_fin": resultado["fecha_fin"].isoformat(),
         "resumen": resultado["comparacion"]["resumen"],
         "asunto": asunto
     }

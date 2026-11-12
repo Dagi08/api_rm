@@ -11,12 +11,27 @@ from services.alertas.validacion_service import (
 router = APIRouter(prefix="/validacion", tags=["ALERTA VALIDACION"])
 
 """
-fecha: fecha de creacion de las solicitudes (YYYY-MM-DD). Si no se envia, toma el dia anterior.
+fecha: cualquier dia de la semana a validar (YYYY-MM-DD). Se toma la semana de lunes a domingo que lo contiene.
+Si no se envia, toma el dia anterior (ejecutado un lunes, valida la semana anterior completa).
 
 """
 
+DESC_FECHA = "Cualquier día de la semana a validar (YYYY-MM-DD). Por defecto, el día anterior"
+
+
+def _periodo(resultado: dict) -> dict:
+    return {
+        "fecha_inicio": resultado["fecha_inicio"].isoformat(),
+        "fecha_fin": resultado["fecha_fin"].isoformat(),
+    }
+
+
+def _sufijo(resultado: dict) -> str:
+    return f"{resultado['fecha_inicio'].strftime('%Y%m%d')}_{resultado['fecha_fin'].strftime('%Y%m%d')}"
+
+
 @router.get("/preview")
-def preview(fecha: date | None = Query(None, description="Fecha de creación (YYYY-MM-DD)")):
+def preview(fecha: date | None = Query(None, description=DESC_FECHA)):
     """Ejecuta las querys y devuelve el df_final_val, sin enviar correo"""
     try:
         resultado = generar_validacion(fecha)
@@ -24,8 +39,8 @@ def preview(fecha: date | None = Query(None, description="Fecha de creación (YY
 
         return {
             "success": True,
-            "fecha": resultado["fecha"].isoformat(),
-            "cod_mes": resultado["cod_mes"],
+            **_periodo(resultado),
+            "cod_meses": resultado["cod_meses"],
             "rows_riesgo": len(resultado["df_riesgo_val"]),
             "rows_negocio": len(resultado["df_val_negocio"]),
             "rows_final": len(df_final_val),
@@ -42,7 +57,7 @@ def _resumen_query(resultado: dict, limite: int) -> dict:
 
     return {
         "success": True,
-        "fecha": resultado["fecha"].isoformat(),
+        **_periodo(resultado),
         "query": resultado["query"],
         "rows": len(df),
         "columnas": list(df.columns),
@@ -52,7 +67,7 @@ def _resumen_query(resultado: dict, limite: int) -> dict:
 
 @router.get("/query-riesgo")
 def query_riesgo(
-    fecha: date | None = Query(None, description="Fecha de creación (YYYY-MM-DD)"),
+    fecha: date | None = Query(None, description=DESC_FECHA),
     limite: int = Query(100, ge=1, description="Máximo de filas a mostrar"),
     ):
     """Devuelve solo el resultado de la query de Riesgos (df_riesgo_val)"""
@@ -65,33 +80,27 @@ def query_riesgo(
 
 @router.get("/query-negocio")
 def query_negocio(
-    fecha: date | None = Query(None, description="Fecha de la que se toma el cod_mes (YYYY-MM-DD)"),
+    fecha: date | None = Query(None, description=DESC_FECHA),
     limite: int = Query(100, ge=1, description="Máximo de filas a mostrar"),
     ):
     """Devuelve solo el resultado de la query de Negocio (df_val_negocio)"""
     try:
         resultado = consultar_negocio_val(fecha)
 
-        return {**_resumen_query(resultado, limite), "cod_mes": resultado["cod_mes"]}
+        return {**_resumen_query(resultado, limite), "cod_meses": resultado["cod_meses"]}
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 
 @router.get("/query-snowflake")
-def query_snowflake(limite: int = Query(100, ge=1, description="Máximo de filas a mostrar")):
-    """Devuelve solo el resultado de la query de Snowflake (semana actual)"""
+def query_snowflake(
+    fecha: date | None = Query(None, description=DESC_FECHA),
+    limite: int = Query(100, ge=1, description="Máximo de filas a mostrar"),
+    ):
+    """Devuelve solo el resultado de la query de Snowflake (df_snowflake)"""
     try:
-        resultado = consultar_snowflake_val()
-        df = resultado["df"]
-
-        return {
-            "success": True,
-            "query": resultado["query"],
-            "rows": len(df),
-            "columnas": list(df.columns),
-            "data": json.loads(df.head(limite).to_json(orient="records", date_format="iso"))
-        }
+        return _resumen_query(consultar_snowflake_val(fecha), limite)
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -107,40 +116,40 @@ def _csv_response(df, nombre: str) -> Response:
 
 
 @router.get("/query-riesgo/csv")
-def query_riesgo_csv(fecha: date | None = Query(None, description="Fecha de creación (YYYY-MM-DD)")):
+def query_riesgo_csv(fecha: date | None = Query(None, description=DESC_FECHA)):
     """Descarga en CSV el resultado completo de la query de Riesgos"""
     try:
         resultado = consultar_riesgo_val(fecha)
-        return _csv_response(resultado["df"], f"query_riesgo_{resultado['fecha'].strftime('%Y%m%d')}.csv")
+        return _csv_response(resultado["df"], f"query_riesgo_{_sufijo(resultado)}.csv")
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 
 @router.get("/query-negocio/csv")
-def query_negocio_csv(fecha: date | None = Query(None, description="Fecha de la que se toma el cod_mes (YYYY-MM-DD)")):
+def query_negocio_csv(fecha: date | None = Query(None, description=DESC_FECHA)):
     """Descarga en CSV el resultado completo de la query de Negocio"""
     try:
         resultado = consultar_negocio_val(fecha)
-        return _csv_response(resultado["df"], f"query_negocio_{resultado['cod_mes']}.csv")
+        return _csv_response(resultado["df"], f"query_negocio_{_sufijo(resultado)}.csv")
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 
 @router.get("/query-snowflake/csv")
-def query_snowflake_csv():
+def query_snowflake_csv(fecha: date | None = Query(None, description=DESC_FECHA)):
     """Descarga en CSV el resultado completo de la query de Snowflake"""
     try:
-        resultado = consultar_snowflake_val()
-        return _csv_response(resultado["df"], f"query_snowflake_{date.today().strftime('%Y%m%d')}.csv")
+        resultado = consultar_snowflake_val(fecha)
+        return _csv_response(resultado["df"], f"query_snowflake_{_sufijo(resultado)}.csv")
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 
 @router.get("/excel")
-def descargar_excel(fecha: date | None = Query(None, description="Fecha de creación (YYYY-MM-DD)")):
+def descargar_excel(fecha: date | None = Query(None, description=DESC_FECHA)):
     """Descarga el Excel que se adjunta en el correo, sin enviarlo"""
     try:
         resultado = generar_validacion(fecha)
@@ -156,7 +165,7 @@ def descargar_excel(fecha: date | None = Query(None, description="Fecha de creac
 
 
 @router.get("/preview-correo", response_class=HTMLResponse)
-def preview_correo(fecha: date | None = Query(None, description="Fecha de creación (YYYY-MM-DD)")):
+def preview_correo(fecha: date | None = Query(None, description=DESC_FECHA)):
     """Muestra el correo tal como se enviaria, sin enviarlo"""
     try:
         asunto, html = armar_correo(generar_validacion(fecha))
@@ -168,7 +177,7 @@ def preview_correo(fecha: date | None = Query(None, description="Fecha de creaci
 
 
 @router.post("/ejecutar")
-def ejecutar(fecha: date | None = Query(None, description="Fecha de creación (YYYY-MM-DD)")):
+def ejecutar(fecha: date | None = Query(None, description=DESC_FECHA)):
     """Ejecuta el proceso y envia el correo"""
     try:
         return ejecutar_validacion(fecha)

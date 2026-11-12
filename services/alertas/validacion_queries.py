@@ -1,5 +1,5 @@
 # -------- SERVIDOR RIESGOS (conexion DB_*) --------
-# Parametros: anio, mes, dia de fech_creacion
+# Parametros: inicio de la semana (lunes) y dia siguiente al fin (domingo + 1)
 QUERY_RIESGO_VAL = """
 select a.solicitud, a.ident_pwc_solicitud, d.identificador, d.ident_pwc_cliente,
        b.desc_respuesta, c.descripcion_detalle, e.PORC_CUOTA_INICIAL, g.ruc_empleador,
@@ -24,12 +24,12 @@ left join (
 left join [MAFLISTSQL01,64581].[GOGENERALMAF].[dbo].[PWC_PRECALIF_Ci] i on a.ident_pwc_solicitud = i.ident_pwc_solicitud
 where a.i1201_servicio = 26201
   and left(d.I815_CATEGORIA_LABORAL_DESC, 1) in ('1', '4', '5')
-  and year(a.fech_creacion) = ? and month(a.fech_creacion) = ? and day(a.fech_creacion) = ?
+  and a.fech_creacion >= ? and a.fech_creacion < ?
 order by a.fech_creacion desc
 """
 
 # -------- SNOWFLAKE (conexion SF_*) --------
-# Sin parametros: toma las cargas desde el inicio de la semana actual (lunes)
+# Parametros (%s): inicio de la semana (lunes) y dia siguiente al fin (domingo + 1)
 QUERY_SNOWFLAKE_VAL = """
 SELECT S.INSTANCIA,
        S.FECHA_SOLICITUD,
@@ -44,14 +44,14 @@ SELECT S.INSTANCIA,
   FROM DB_DEV.SC_SLV_RIESGOS.AGT_SAGI_BT_SOLICITUD S
   LEFT JOIN DB_DEV.SC_SLV_RIESGOS.AGT_SAGI_BT_PERSONA P
          ON P.NUMERO_DOCUMENTO = S.NUMERO_DOCUMENTO
- WHERE S.FECHA_CARGA >= DATE_TRUNC('week', CURRENT_DATE())
+ WHERE S.FECHA_CARGA >= %s AND S.FECHA_CARGA < %s
  ORDER BY S.FECHA_CARGA DESC
 """
 
 # -------- SERVIDOR ANALITICA (conexion NEG_DB_*) --------
-# Parametro: cod_mes (YYYYMM)
+# Parametros: cod_mes (YYYYMM) de la semana; {cod_meses} se reemplaza por un ? por cada mes
 QUERY_NEGOCIO_VAL = """
 select num_sol as 'solicitud' from [Negocio].[dbo].[SOL_TPO_GES]
-where cod_mes = ?
+where cod_mes in ({cod_meses})
   and Est_Ing = 'Credimaf'
 """
