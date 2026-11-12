@@ -128,7 +128,8 @@ Compara las solicitudes de un día en **Riesgo** contra las registradas en **Neg
 
 | Método | Ruta | Qué hace |
 |---|---|---|
-| GET | `/alertas/validacion/preview-querys` | Devuelve el resultado de las 2 querys (`df_riesgo_val` y `df_val_negocio`) por separado, sin enviar correo |
+| GET | `/alertas/validacion/query-riesgo` | Ejecuta solo la query de Riesgos y devuelve `df_riesgo_val` |
+| GET | `/alertas/validacion/query-negocio` | Ejecuta solo la query de Negocio y devuelve `df_val_negocio` |
 | GET | `/alertas/validacion/preview` | Devuelve el `df_final_val` en JSON, sin enviar correo |
 | GET | `/alertas/validacion/preview-correo` | Muestra en HTML el correo tal como se enviaría, sin enviarlo |
 | POST | `/alertas/validacion/ejecutar` | Ejecuta el proceso y envía el correo, con el resultado adjunto en CSV |
@@ -141,10 +142,27 @@ GET /alertas/validacion/preview?fecha=2026-11-11
 
 Respuesta de `/preview`: `{"fecha", "cod_mes", "rows_riesgo", "rows_negocio", "rows_final", "data": [...]}`.
 
-`/preview-querys` acepta además `limite` (por defecto `100`): máximo de filas que se muestran por query. `rows` siempre indica el total de filas que trajo la query.
+**Validar cada query por separado**
+
+`/query-riesgo` y `/query-negocio` aceptan además `limite` (por defecto `100`): máximo de filas que se muestran. `rows` siempre indica el total de filas que trajo la query. En `/query-negocio`, `fecha` solo se usa para obtener el `cod_mes`.
 
 ```
-GET /alertas/validacion/preview-querys?fecha=2026-11-11&limite=1000
+GET /alertas/validacion/query-riesgo?fecha=2026-11-11&limite=1000
+```
+
+```json
+{
+  "success": true,
+  "fecha": "2026-11-11",
+  "query": "select a.solicitud, ... and year(a.fech_creacion) = 2026 and month(a.fech_creacion) = 11 and day(a.fech_creacion) = 11 ...",
+  "rows": 25,
+  "columnas": ["solicitud", "..."],
+  "data": [ ... ]
+}
+```
+
+```
+GET /alertas/validacion/query-negocio?fecha=2026-11-11&limite=1000
 ```
 
 ```json
@@ -152,10 +170,14 @@ GET /alertas/validacion/preview-querys?fecha=2026-11-11&limite=1000
   "success": true,
   "fecha": "2026-11-11",
   "cod_mes": 202611,
-  "df_riesgo_val":  { "rows": 25, "columnas": ["solicitud", "..."], "data": [ ... ] },
-  "df_val_negocio": { "rows": 3400, "columnas": ["Solicitud", "..."], "data": [ ... ] }
+  "query": "select * from [Negocio].[dbo].[SOL_TPO_GES] where cod_mes = 202611 and Est_Ing = 'Credimaf'",
+  "rows": 3400,
+  "columnas": ["Solicitud", "..."],
+  "data": [ ... ]
 }
 ```
+
+`query` es el SQL que se ejecutó, con los valores ya reemplazados: se puede copiar y correr en SSMS para comparar el resultado. La query de Riesgos se ejecuta en la instancia de Riesgo (`DB_*`), que accede por linked server a `[MAFLISTSQL01,64581]`; la de Negocio, en la instancia de Negocio (`NEG_DB_*`).
 
 Sirve para revisar el nombre de la columna de solicitud en Negocio y si los valores tienen el mismo formato en ambas bases antes de enviar el correo.
 

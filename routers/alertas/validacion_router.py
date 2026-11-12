@@ -3,7 +3,9 @@ from datetime import date
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import HTMLResponse
-from services.alertas.validacion_service import generar_validacion, armar_correo, ejecutar_validacion
+from services.alertas.validacion_service import (
+    generar_validacion, armar_correo, ejecutar_validacion, consultar_riesgo_val, consultar_negocio_val
+)
 
 router = APIRouter(prefix="/validacion", tags=["ALERTA VALIDACION"])
 
@@ -33,29 +35,42 @@ def preview(fecha: date | None = Query(None, description="Fecha de creación (YY
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.get("/preview-querys")
-def preview_querys(
+def _resumen_query(resultado: dict, limite: int) -> dict:
+    df = resultado["df"]
+
+    return {
+        "success": True,
+        "fecha": resultado["fecha"].isoformat(),
+        "query": resultado["query"],
+        "rows": len(df),
+        "columnas": list(df.columns),
+        "data": json.loads(df.head(limite).to_json(orient="records", date_format="iso"))
+    }
+
+
+@router.get("/query-riesgo")
+def query_riesgo(
     fecha: date | None = Query(None, description="Fecha de creación (YYYY-MM-DD)"),
-    limite: int = Query(100, ge=1, description="Máximo de filas a mostrar por query"),
+    limite: int = Query(100, ge=1, description="Máximo de filas a mostrar"),
     ):
-    """Devuelve el resultado de las 2 querys (df_riesgo_val y df_val_negocio), sin enviar correo"""
+    """Devuelve solo el resultado de la query de Riesgos (df_riesgo_val)"""
     try:
-        resultado = generar_validacion(fecha)
+        return _resumen_query(consultar_riesgo_val(fecha), limite)
 
-        def _resumen(df):
-            return {
-                "rows": len(df),
-                "columnas": list(df.columns),
-                "data": json.loads(df.head(limite).to_json(orient="records", date_format="iso"))
-            }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
-        return {
-            "success": True,
-            "fecha": resultado["fecha"].isoformat(),
-            "cod_mes": resultado["cod_mes"],
-            "df_riesgo_val": _resumen(resultado["df_riesgo_val"]),
-            "df_val_negocio": _resumen(resultado["df_val_negocio"])
-        }
+
+@router.get("/query-negocio")
+def query_negocio(
+    fecha: date | None = Query(None, description="Fecha de la que se toma el cod_mes (YYYY-MM-DD)"),
+    limite: int = Query(100, ge=1, description="Máximo de filas a mostrar"),
+    ):
+    """Devuelve solo el resultado de la query de Negocio (df_val_negocio)"""
+    try:
+        resultado = consultar_negocio_val(fecha)
+
+        return {**_resumen_query(resultado, limite), "cod_mes": resultado["cod_mes"]}
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

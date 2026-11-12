@@ -37,6 +37,47 @@ def _columna_solicitud(df: pd.DataFrame, origen: str) -> str:
     raise Exception(f"No se encontró la columna '{COL_SOLICITUD}' en {origen}. Columnas: {list(df.columns)}")
 
 
+def _query_con_valores(query: str, params: tuple) -> str:
+    # Solo para mostrar: reemplaza cada ? por su valor (se ejecuta siempre parametrizada)
+    for valor in params:
+        query = query.replace("?", str(valor), 1)
+
+    return query.strip()
+
+
+def _fecha_proceso(fecha: date | None) -> date:
+    # Si no se envia fecha, toma el dia anterior
+    return fecha or (date.today() - timedelta(days=1))
+
+
+def consultar_riesgo_val(fecha: date | None = None) -> dict:
+    """df_riesgo_val: solicitudes del servidor Riesgos (linked server) de la fecha indicada"""
+
+    fecha = _fecha_proceso(fecha)
+    params = (fecha.year, fecha.month, fecha.day)
+
+    return {
+        "fecha": fecha,
+        "query": _query_con_valores(QUERY_RIESGO_VAL, params),
+        "df": _consultar_df(get_connection, QUERY_RIESGO_VAL, params),
+    }
+
+
+def consultar_negocio_val(fecha: date | None = None) -> dict:
+    """df_val_negocio: SOL_TPO_GES del cod_mes de la fecha indicada"""
+
+    fecha = _fecha_proceso(fecha)
+    cod_mes = int(fecha.strftime("%Y%m"))
+    params = (cod_mes,)
+
+    return {
+        "fecha": fecha,
+        "cod_mes": cod_mes,
+        "query": _query_con_valores(QUERY_NEGOCIO_VAL, params),
+        "df": _consultar_df(get_connection_negocio, QUERY_NEGOCIO_VAL, params),
+    }
+
+
 def generar_validacion(fecha: date | None = None) -> dict:
     """
     1. df_riesgo_val: solicitudes del servidor Riesgos de la fecha indicada
@@ -44,11 +85,11 @@ def generar_validacion(fecha: date | None = None) -> dict:
     3. df_final_val: solicitudes de riesgo que NO estan en negocio
     """
 
-    fecha = fecha or (date.today() - timedelta(days=1))
-    cod_mes = int(fecha.strftime("%Y%m"))
+    riesgo = consultar_riesgo_val(fecha)
+    negocio = consultar_negocio_val(riesgo["fecha"])
 
-    df_riesgo_val = _consultar_df(get_connection, QUERY_RIESGO_VAL, (fecha.year, fecha.month, fecha.day))
-    df_val_negocio = _consultar_df(get_connection_negocio, QUERY_NEGOCIO_VAL, (cod_mes,))
+    df_riesgo_val = riesgo["df"]
+    df_val_negocio = negocio["df"]
 
     df_final_val = df_riesgo_val
 
@@ -62,8 +103,8 @@ def generar_validacion(fecha: date | None = None) -> dict:
         df_final_val = df_riesgo_val[~encontrados]
 
     return {
-        "fecha": fecha,
-        "cod_mes": cod_mes,
+        "fecha": riesgo["fecha"],
+        "cod_mes": negocio["cod_mes"],
         "df_riesgo_val": df_riesgo_val,
         "df_val_negocio": df_val_negocio,
         "df_final_val": df_final_val.reset_index(drop=True),
