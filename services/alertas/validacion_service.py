@@ -1,22 +1,30 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from io import BytesIO
 
 import pandas as pd
 
 from db.database import get_connection
 from db.database_negocio import get_connection_negocio
+from db.database_snowflake import get_connection_snowflake
 from services.alertas.correo_client import enviar_correo
-from services.alertas.validacion_queries import QUERY_RIESGO_VAL, QUERY_NEGOCIO_VAL
+from services.alertas.validacion_queries import QUERY_RIESGO_VAL, QUERY_NEGOCIO_VAL, QUERY_SNOWFLAKE_VAL
 
 # Columna con la que se cruzan ambos resultados
 COL_SOLICITUD = "solicitud"
 
+# Columna de Snowflake que se compara con la solicitud de df_final_val
+COL_INSTANCIA = "instancia"
 
-def _consultar_df(get_conn, query: str, params: tuple) -> pd.DataFrame:
+
+def _consultar_df(get_conn, query: str, params: tuple | None = None) -> pd.DataFrame:
     conn = get_conn()
     cursor = conn.cursor()
 
     try:
-        cursor.execute(query, params)
+        if params:
+            cursor.execute(query, params)
+        else:
+            cursor.execute(query)
 
         columns = [column[0] for column in cursor.description]
         rows = cursor.fetchall()
@@ -28,13 +36,22 @@ def _consultar_df(get_conn, query: str, params: tuple) -> pd.DataFrame:
         conn.close()
 
 
-def _columna_solicitud(df: pd.DataFrame, origen: str) -> str:
+def _buscar_columna(df: pd.DataFrame, nombre: str, origen: str) -> str:
     # Busca la columna sin importar mayusculas (Solicitud, SOLICITUD, ...)
     for col in df.columns:
-        if col.lower() == COL_SOLICITUD:
+        if col.lower() == nombre:
             return col
 
-    raise Exception(f"No se encontró la columna '{COL_SOLICITUD}' en {origen}. Columnas: {list(df.columns)}")
+    raise Exception(f"No se encontró la columna '{nombre}' en {origen}. Columnas: {list(df.columns)}")
+
+
+def _columna_solicitud(df: pd.DataFrame, origen: str) -> str:
+    return _buscar_columna(df, COL_SOLICITUD, origen)
+
+
+def _normalizar(serie: pd.Series) -> pd.Series:
+    # Se comparan como texto para evitar diferencias de tipo (int vs varchar, 123 vs 123.0)
+    return serie.astype(str).str.strip().str.replace(r"\.0$", "", regex=True)
 
 
 def _query_con_valores(query: str, params: tuple) -> str:
@@ -78,11 +95,67 @@ def consultar_negocio_val(fecha: date | None = None) -> dict:
     }
 
 
+def consultar_snowflake_val() -> dict:
+    """df_snowflake: solicitudes cargadas en Snowflake desde el inicio de la semana actual"""
+
+    return {
+        "query": QUERY_SNOWFLAKE_VAL.strip(),
+        "df": _consultar_df(get_connection_snowflake, QUERY_SNOWFLAKE_VAL),
+    }
+
+
+def comparar_con_snowflake(df_final_val: pd.DataFrame, df_snowflake: pd.DataFrame) -> dict:
+    """
+    Cruza df_final_val.solicitud con df_snowflake.INSTANCIA
+    - df_union: ambos df unidos, con la columna 'estado' (ambos / solo_df_final / solo_snowflake)
+    - df_faltan_snowflake: filas de df_final_val que no estan en Snowflake
+    - df_solo_snowflake: filas de Snowflake que no estan en df_final_val
+    """
+
+    final = df_final_val.copy()
+    snow = df_snowflake.copy()
+
+    final["_clave"] = _normalizar(final[_columna_solicitud(final, "df_final_val")]) if not final.empty else pd.Series(dtype=str)
+    snow["_clave"] = _normalizar(snow[_buscar_columna(snow, COL_INSTANCIA, "df_snowflake")]) if not snow.empty else pd.Series(dtype=str)
+
+    claves_final = set(final["_clave"])
+    claves_snow = set(snow["_clave"])
+
+    df_union = final.merge(snow, on="_clave", how="outer", suffixes=("_riesgo", "_snowflake"), indicator="estado")
+    df_union["estado"] = df_union["estado"].map({"both": "ambos", "left_only": "solo_df_final", "right_only": "solo_snowflake"})
+    # La clave de cruce va primero (solicitud / INSTANCIA en texto)
+    df_union = df_union.rename(columns={"_clave": "clave_cruce"})
+    df_union = df_union[["clave_cruce", "estado"] + [c for c in df_union.columns if c not in ("clave_cruce", "estado")]]
+
+    df_faltan_snowflake = final[~final["_clave"].isin(claves_snow)].drop(columns="_clave").reset_index(drop=True)
+    df_solo_snowflake = snow[~snow["_clave"].isin(claves_final)].drop(columns="_clave").reset_index(drop=True)
+
+    resumen = {
+        "filas_df_final": len(df_final_val),
+        "solicitudes_df_final": len(claves_final),
+        "filas_snowflake": len(df_snowflake),
+        "instancias_snowflake": len(claves_snow),
+        "en_ambos": len(claves_final & claves_snow),
+        "faltan_en_snowflake": len(claves_final - claves_snow),
+        "solo_en_snowflake": len(claves_snow - claves_final),
+        "diferencia": len(claves_final) - len(claves_snow),
+    }
+
+    return {
+        "resumen": resumen,
+        "df_union": df_union,
+        "df_faltan_snowflake": df_faltan_snowflake,
+        "df_solo_snowflake": df_solo_snowflake,
+    }
+
+
 def generar_validacion(fecha: date | None = None) -> dict:
     """
     1. df_riesgo_val: solicitudes del servidor Riesgos de la fecha indicada
     2. df_val_negocio: SOL_TPO_GES del cod_mes de esa fecha
     3. df_final_val: solicitudes de riesgo que NO estan en negocio
+    4. df_snowflake: solicitudes de Snowflake de la semana actual
+    5. comparacion: df_final_val vs df_snowflake (resumen, union y faltantes)
     """
 
     riesgo = consultar_riesgo_val(fecha)
@@ -97,30 +170,80 @@ def generar_validacion(fecha: date | None = None) -> dict:
         col_riesgo = _columna_solicitud(df_riesgo_val, "df_riesgo_val")
         col_negocio = _columna_solicitud(df_val_negocio, "df_val_negocio")
 
-        # Se comparan como texto para evitar diferencias de tipo (int vs varchar)
-        sol_negocio = set(df_val_negocio[col_negocio].astype(str).str.strip())
-        encontrados = df_riesgo_val[col_riesgo].astype(str).str.strip().isin(sol_negocio)
+        sol_negocio = set(_normalizar(df_val_negocio[col_negocio]))
+        encontrados = _normalizar(df_riesgo_val[col_riesgo]).isin(sol_negocio)
         df_final_val = df_riesgo_val[~encontrados]
+
+    df_final_val = df_final_val.reset_index(drop=True)
+    df_snowflake = consultar_snowflake_val()["df"]
 
     return {
         "fecha": riesgo["fecha"],
         "cod_mes": negocio["cod_mes"],
         "df_riesgo_val": df_riesgo_val,
         "df_val_negocio": df_val_negocio,
-        "df_final_val": df_final_val.reset_index(drop=True),
+        "df_final_val": df_final_val,
+        "df_snowflake": df_snowflake,
+        "comparacion": comparar_con_snowflake(df_final_val, df_snowflake),
     }
+
+
+def _para_excel(df: pd.DataFrame) -> pd.DataFrame:
+    # Excel no acepta fechas con zona horaria (Snowflake las devuelve asi)
+    df = df.copy()
+
+    for col in df.columns:
+        if isinstance(df[col].dtype, pd.DatetimeTZDtype):
+            df[col] = df[col].dt.tz_localize(None)
+        elif df[col].dtype == object:
+            df[col] = df[col].map(lambda v: v.replace(tzinfo=None) if isinstance(v, datetime) and v.tzinfo else v)
+
+    return df
+
+
+def generar_excel(resultado: dict) -> bytes:
+    """xlsx con el resumen, los 2 df, la union y los faltantes"""
+
+    comparacion = resultado["comparacion"]
+
+    df_resumen = pd.DataFrame(
+        [{"indicador": k, "valor": v} for k, v in comparacion["resumen"].items()]
+    )
+
+    hojas = {
+        "resumen": df_resumen,
+        "df_final_val": resultado["df_final_val"],
+        "snowflake": resultado["df_snowflake"],
+        "union": comparacion["df_union"],
+        "faltan_en_snowflake": comparacion["df_faltan_snowflake"],
+        "solo_en_snowflake": comparacion["df_solo_snowflake"],
+    }
+
+    buffer = BytesIO()
+
+    with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
+        for nombre, df in hojas.items():
+            _para_excel(df).to_excel(writer, sheet_name=nombre, index=False)
+
+    return buffer.getvalue()
+
+
+def nombre_excel(resultado: dict) -> str:
+    return f"validacion_{resultado['fecha'].strftime('%Y%m%d')}.xlsx"
 
 
 def armar_correo(resultado: dict) -> tuple[str, str]:
     df_final_val = resultado["df_final_val"]
+    resumen = resultado["comparacion"]["resumen"]
+    df_faltan = resultado["comparacion"]["df_faltan_snowflake"]
     fecha = resultado["fecha"].strftime("%d/%m/%Y")
 
-    asunto = f"Alerta validación solicitudes {fecha} - {len(df_final_val)} no encontradas en Negocio"
+    asunto = f"Alerta validación solicitudes {fecha} - {resumen['faltan_en_snowflake']} no encontradas en Snowflake"
 
-    if df_final_val.empty:
-        tabla = "<p>No hay solicitudes pendientes: todas se encontraron en Negocio.</p>"
+    if df_faltan.empty:
+        tabla = "<p>No hay solicitudes faltantes: todas las de df_final_val se encontraron en Snowflake.</p>"
     else:
-        tabla = df_final_val.to_html(index=False, na_rep="", border=1, justify="left")
+        tabla = "<p><b>Solicitudes que faltan en Snowflake:</b></p>" + df_faltan.to_html(index=False, na_rep="", border=1, justify="left")
 
     html = f"""
     <html>
@@ -131,9 +254,19 @@ def armar_correo(resultado: dict) -> tuple[str, str]:
             <li><b>Cod. mes Negocio:</b> {resultado["cod_mes"]}</li>
             <li><b>Solicitudes en Riesgos:</b> {len(resultado["df_riesgo_val"])}</li>
             <li><b>Registros en Negocio:</b> {len(resultado["df_val_negocio"])}</li>
-            <li><b>Solicitudes no encontradas en Negocio:</b> {len(df_final_val)}</li>
+            <li><b>Solicitudes no encontradas en Negocio (df_final_val):</b> {len(df_final_val)}</li>
+        </ul>
+        <p><b>Comparación con Snowflake (semana actual)</b></p>
+        <ul>
+            <li><b>Solicitudes en df_final_val:</b> {resumen["solicitudes_df_final"]}</li>
+            <li><b>Instancias en Snowflake:</b> {resumen["instancias_snowflake"]}</li>
+            <li><b>Diferencia:</b> {resumen["diferencia"]}</li>
+            <li><b>En ambos:</b> {resumen["en_ambos"]}</li>
+            <li><b>Faltan en Snowflake:</b> {resumen["faltan_en_snowflake"]}</li>
+            <li><b>Solo en Snowflake:</b> {resumen["solo_en_snowflake"]}</li>
         </ul>
         {tabla}
+        <p>El detalle completo está en el Excel adjunto.</p>
     </body>
     </html>
     """
@@ -143,22 +276,19 @@ def armar_correo(resultado: dict) -> tuple[str, str]:
 
 def ejecutar_validacion(fecha: date | None = None) -> dict:
     """
-    Proceso completo: genera el df_final_val y lo envia por correo (con CSV adjunto)
+    Proceso completo: genera la validacion y la envia por correo (con Excel adjunto)
     """
 
     resultado = generar_validacion(fecha)
     asunto, html = armar_correo(resultado)
 
-    df_final_val = resultado["df_final_val"]
-    nombre_csv = f"validacion_{resultado['fecha'].strftime('%Y%m%d')}.csv"
-    csv = df_final_val.to_csv(index=False).encode("utf-8-sig")
-
-    enviar_correo(asunto, html, [(nombre_csv, csv, "text/csv")])
+    xlsx_mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    enviar_correo(asunto, html, [(nombre_excel(resultado), generar_excel(resultado), xlsx_mime)])
 
     return {
         "success": True,
         "fecha": resultado["fecha"].isoformat(),
-        "solicitudes_no_encontradas": len(df_final_val),
+        "resumen": resultado["comparacion"]["resumen"],
         "asunto": asunto
     }
 

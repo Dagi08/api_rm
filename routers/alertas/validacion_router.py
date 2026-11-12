@@ -2,9 +2,10 @@ import json
 from datetime import date
 
 from fastapi import APIRouter, HTTPException, Query
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from services.alertas.validacion_service import (
-    generar_validacion, armar_correo, ejecutar_validacion, consultar_riesgo_val, consultar_negocio_val
+    generar_validacion, armar_correo, ejecutar_validacion, consultar_riesgo_val, consultar_negocio_val,
+    consultar_snowflake_val, generar_excel, nombre_excel
 )
 
 router = APIRouter(prefix="/validacion", tags=["ALERTA VALIDACION"])
@@ -28,6 +29,7 @@ def preview(fecha: date | None = Query(None, description="Fecha de creación (YY
             "rows_riesgo": len(resultado["df_riesgo_val"]),
             "rows_negocio": len(resultado["df_val_negocio"]),
             "rows_final": len(df_final_val),
+            "resumen_snowflake": resultado["comparacion"]["resumen"],
             "data": json.loads(df_final_val.to_json(orient="records", date_format="iso"))
         }
 
@@ -71,6 +73,41 @@ def query_negocio(
         resultado = consultar_negocio_val(fecha)
 
         return {**_resumen_query(resultado, limite), "cod_mes": resultado["cod_mes"]}
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/query-snowflake")
+def query_snowflake(limite: int = Query(100, ge=1, description="Máximo de filas a mostrar")):
+    """Devuelve solo el resultado de la query de Snowflake (semana actual)"""
+    try:
+        resultado = consultar_snowflake_val()
+        df = resultado["df"]
+
+        return {
+            "success": True,
+            "query": resultado["query"],
+            "rows": len(df),
+            "columnas": list(df.columns),
+            "data": json.loads(df.head(limite).to_json(orient="records", date_format="iso"))
+        }
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/excel")
+def descargar_excel(fecha: date | None = Query(None, description="Fecha de creación (YYYY-MM-DD)")):
+    """Descarga el Excel que se adjunta en el correo, sin enviarlo"""
+    try:
+        resultado = generar_validacion(fecha)
+
+        return Response(
+            content=generar_excel(resultado),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f'attachment; filename="{nombre_excel(resultado)}"'}
+        )
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

@@ -31,12 +31,22 @@ Los logs se guardan en `logs/app.log` (rotación diaria, 30 días). Cada petici�
 | `NEG_DB_DRIVER`, `NEG_DB_HOST`, `NEG_DB_PORT`, `NEG_DB_NAME`, `NEG_DB_USER`, `NEG_DB_PASSWORD`, `NEG_DB_EXTRA_PARAMS` | Instancia de **Negocio** |
 | `CORE_URL` | API interna que genera la predicción (devuelve `base_prediccion_id`) |
 | `PRED_URL_TEMPLATE` | API interna que devuelve el resultado; usa `{id}` como marcador |
+| `SF_ACCOUNT`, `SF_USER` | Cuenta y usuario de **Snowflake** |
+| `SF_PRIVATE_KEY_PATH` | Ruta del archivo de la llave privada RSA (`.p8` / `.pem`) para Snowflake |
+| `SF_PRIVATE_KEY_PASSPHRASE` | Clave de la llave privada (solo si está cifrada) |
+| `SF_WAREHOUSE`, `SF_DATABASE`, `SF_SCHEMA`, `SF_ROLE` | Contexto por defecto de la sesión de Snowflake |
 | `SMTP_HOST`, `SMTP_PORT` | Servidor de correo (por defecto `smtp.office365.com` y `587`) |
 | `SMTP_USER`, `SMTP_PASSWORD` | Cuenta que envía las alertas |
 | `SMTP_REMITENTE` | Dirección que aparece como remitente (opcional; por defecto `SMTP_USER`) |
 | `ALERTA_DESTINATARIOS` | Destinatarios de las alertas, separados por coma |
 
 Si no se definen usuario y contraseña de una base, se usa autenticación de Windows (`Trusted_Connection`).
+
+Para probar la conexión a Snowflake (muestra usuario, rol, warehouse, base y esquema de la sesión):
+
+```bash
+uv run python -m db.database_snowflake
+```
 
 `DB_NAME` y `NEG_DB_NAME` son solo la base por defecto: para usar otra base de la misma instancia no hace falta otra conexión, basta con escribir `base.esquema.tabla` en la consulta (ver más abajo).
 
@@ -47,7 +57,7 @@ Si no se definen usuario y contraseña de una base, se usa autenticación de Win
 ```
 main.py                 App, middleware de tiempos y logging
 core/config.py          Variables de entorno
-db/                     Conexiones (database.py = Riesgo, database_negocio.py = Negocio)
+db/                     Conexiones (database.py = Riesgo, database_negocio.py = Negocio, database_snowflake.py = Snowflake)
 models/                 Modelos Pydantic de los requests
 routers/                Endpoints
 services/               Lógica de negocio
@@ -120,19 +130,23 @@ concat('riesgo.dbo.exc_scr (num_sol, periodo, Cod_mes) values (''', variables('n
 
 ### Alertas de validación — `/alertas/validacion`
 
-Compara las solicitudes de un día en **Riesgo** contra las registradas en **Negocio** y envía por correo las que faltan.
+Compara las solicitudes de un día en **Riesgo** contra las registradas en **Negocio**, cruza las que faltan con **Snowflake** y envía el resultado por correo con un Excel adjunto.
 
 1. `df_riesgo_val`: solicitudes del servicio `26201` con categoría laboral `1`, `4` o `5`, creadas en `fecha` (servidor de Riesgo).
 2. `df_val_negocio`: `Negocio.dbo.SOL_TPO_GES` con `Est_Ing = 'Credimaf'` y el `cod_mes` de `fecha` (servidor de Negocio).
 3. `df_final_val`: filas de `df_riesgo_val` cuya `solicitud` **no** está en `df_val_negocio`.
+4. `df_snowflake`: `DB_DEV.SC_SLV_RIESGOS.AGT_SAGI_BT_SOLICITUD` (con el nombre de `AGT_SAGI_BT_PERSONA`) cargadas desde el lunes de la semana actual (`FECHA_CARGA >= DATE_TRUNC('week', CURRENT_DATE())`).
+5. Comparación: `df_final_val.solicitud` contra `df_snowflake.INSTANCIA`.
 
 | Método | Ruta | Qué hace |
 |---|---|---|
 | GET | `/alertas/validacion/query-riesgo` | Ejecuta solo la query de Riesgos y devuelve `df_riesgo_val` |
 | GET | `/alertas/validacion/query-negocio` | Ejecuta solo la query de Negocio y devuelve `df_val_negocio` |
-| GET | `/alertas/validacion/preview` | Devuelve el `df_final_val` en JSON, sin enviar correo |
+| GET | `/alertas/validacion/query-snowflake` | Ejecuta solo la query de Snowflake y devuelve `df_snowflake` |
+| GET | `/alertas/validacion/preview` | Devuelve el `df_final_val` en JSON y el resumen de la comparación con Snowflake, sin enviar correo |
+| GET | `/alertas/validacion/excel` | Descarga el Excel que se adjunta en el correo, sin enviarlo |
 | GET | `/alertas/validacion/preview-correo` | Muestra en HTML el correo tal como se enviaría, sin enviarlo |
-| POST | `/alertas/validacion/ejecutar` | Ejecuta el proceso y envía el correo, con el resultado adjunto en CSV |
+| POST | `/alertas/validacion/ejecutar` | Ejecuta el proceso y envía el correo, con el Excel adjunto |
 
 Parámetro opcional `fecha` (`YYYY-MM-DD`): fecha de creación de las solicitudes. Si no se envía, se toma el día anterior.
 
@@ -140,11 +154,35 @@ Parámetro opcional `fecha` (`YYYY-MM-DD`): fecha de creación de las solicitude
 GET /alertas/validacion/preview?fecha=2026-11-11
 ```
 
-Respuesta de `/preview`: `{"fecha", "cod_mes", "rows_riesgo", "rows_negocio", "rows_final", "data": [...]}`.
+Respuesta de `/preview`: `{"fecha", "cod_mes", "rows_riesgo", "rows_negocio", "rows_final", "resumen_snowflake": {...}, "data": [...]}`.
+
+**Resumen de la comparación con Snowflake** (se cuentan solicitudes únicas, salvo las filas):
+
+| Indicador | Significado |
+|---|---|
+| `filas_df_final` / `solicitudes_df_final` | Filas y solicitudes únicas de `df_final_val` |
+| `filas_snowflake` / `instancias_snowflake` | Filas e instancias únicas de `df_snowflake` |
+| `diferencia` | `solicitudes_df_final - instancias_snowflake` |
+| `en_ambos` | Solicitudes que están en los dos |
+| `faltan_en_snowflake` | Solicitudes de `df_final_val` que no están en Snowflake |
+| `solo_en_snowflake` | Instancias de Snowflake que no están en `df_final_val` |
+
+**Excel** (`validacion_YYYYMMDD.xlsx`), una hoja por cada uno:
+
+| Hoja | Contenido |
+|---|---|
+| `resumen` | Los indicadores de la tabla anterior |
+| `df_final_val` | Solicitudes de Riesgo no encontradas en Negocio |
+| `snowflake` | Resultado de la query de Snowflake |
+| `union` | Ambos df unidos por `clave_cruce`; la columna `estado` indica `ambos`, `solo_df_final` o `solo_snowflake` |
+| `faltan_en_snowflake` | Filas de `df_final_val` que no están en Snowflake |
+| `solo_en_snowflake` | Filas de Snowflake que no están en `df_final_val` |
+
+El correo muestra el resumen y la tabla de solicitudes que faltan en Snowflake; el detalle completo va en el Excel.
 
 **Validar cada query por separado**
 
-`/query-riesgo` y `/query-negocio` aceptan además `limite` (por defecto `100`): máximo de filas que se muestran. `rows` siempre indica el total de filas que trajo la query. En `/query-negocio`, `fecha` solo se usa para obtener el `cod_mes`.
+`/query-riesgo`, `/query-negocio` y `/query-snowflake` aceptan además `limite` (por defecto `100`): máximo de filas que se muestran. `rows` siempre indica el total de filas que trajo la query. En `/query-negocio`, `fecha` solo se usa para obtener el `cod_mes`.
 
 ```
 GET /alertas/validacion/query-riesgo?fecha=2026-11-11&limite=1000
@@ -184,7 +222,9 @@ Sirve para revisar el nombre de la columna de solicitud en Negocio y si los valo
 **Notas**
 
 - El cruce usa la columna `solicitud` en ambos resultados (sin importar mayúsculas) y compara los valores como texto. Si en una base vienen con ceros a la izquierda y en la otra no, no coinciden.
-- Aunque no haya solicitudes pendientes, el correo se envía indicando que todas se encontraron en Negocio.
+- El cruce con Snowflake usa `INSTANCIA` y también compara como texto.
+- La query de Riesgo toma un solo día (`fecha`), mientras que la de Snowflake toma desde el lunes de la semana actual. Si se ejecuta un lunes con la fecha por defecto (domingo), las solicitudes del domingo pertenecen a la semana anterior en Snowflake y aparecerán como faltantes.
+- Aunque no haya solicitudes pendientes, el correo se envía con el resumen.
 - Si Office 365 tiene desactivado el envío SMTP con usuario y contraseña, el envío falla con un error de autenticación.
 
 **Ejecución semanal (lunes)** con el Programador de tareas de Windows, desde la carpeta del proyecto:

@@ -34,6 +34,16 @@ class Settings:
     CORE_URL = os.getenv("CORE_URL")  #Obtener ID de la prediccion
     PRED_URL_TEMPLATE = os.getenv("PRED_URL_TEMPLATE") #Buscar la predicion por la ID generada
 
+    #Snowflake (autenticacion con llave RSA)
+    SF_ACCOUNT = os.getenv("SF_ACCOUNT")
+    SF_USER = os.getenv("SF_USER")
+    SF_PRIVATE_KEY_PATH = os.getenv("SF_PRIVATE_KEY_PATH") #Ruta del archivo .p8 / .pem
+    SF_PRIVATE_KEY_PASSPHRASE = os.getenv("SF_PRIVATE_KEY_PASSPHRASE") #Solo si la llave tiene clave
+    SF_WAREHOUSE = os.getenv("SF_WAREHOUSE")
+    SF_DATABASE = os.getenv("SF_DATABASE")
+    SF_SCHEMA = os.getenv("SF_SCHEMA")
+    SF_ROLE = os.getenv("SF_ROLE")
+
     #Correo de alertas (Outlook / Office 365)
     SMTP_HOST = os.getenv("SMTP_HOST", "smtp.office365.com")
     SMTP_PORT = os.getenv("SMTP_PORT", "587")

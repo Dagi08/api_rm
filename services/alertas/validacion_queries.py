@@ -28,6 +28,26 @@ where a.i1201_servicio = 26201
 order by a.fech_creacion desc
 """
 
+# -------- SNOWFLAKE (conexion SF_*) --------
+# Sin parametros: toma las cargas desde el inicio de la semana actual (lunes)
+QUERY_SNOWFLAKE_VAL = """
+SELECT S.INSTANCIA,
+       S.FECHA_SOLICITUD,
+       S.FECHA_CARGA,
+       S.NUMERO_DOCUMENTO,
+       TRIM(COALESCE(P.NOMBRE, '') || ' ' || COALESCE(P.APELLIDO_PATERNO, '') || ' ' ||
+            COALESCE(P.APELLIDO_MATERNO, '')) AS NOMBRE_COMPLETO,
+       S.MONTO_SOLES,
+       S.MONTO_DOLARES,
+       S.SCORE,
+       S.PUNTAJE
+  FROM DB_DEV.SC_SLV_RIESGOS.AGT_SAGI_BT_SOLICITUD S
+  LEFT JOIN DB_DEV.SC_SLV_RIESGOS.AGT_SAGI_BT_PERSONA P
+         ON P.NUMERO_DOCUMENTO = S.NUMERO_DOCUMENTO
+ WHERE S.FECHA_CARGA >= DATE_TRUNC('week', CURRENT_DATE())
+ ORDER BY S.FECHA_CARGA DESC
+"""
+
 # -------- SERVIDOR ANALITICA (conexion NEG_DB_*) --------
 # Parametro: cod_mes (YYYYMM)
 QUERY_NEGOCIO_VAL = """
