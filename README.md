@@ -4,6 +4,7 @@ API en FastAPI que se consume desde Power Automate (conector personalizado). Exp
 
 - **Modelos de score** (`/modelos`): calculan puntaje y score llamando a la API interna de predicción.
 - **Consultas a base de datos** (`/query`): SELECT, UPDATE e INSERT sobre las instancias de **Riesgo** y **Negocio**.
+- **Alertas** (`/alertas`): proceso de validación de solicitudes que envía el resultado por correo (Outlook).
 - **Stored procedures**, **SUNAT**, **AFP** y **cálculos de ventas**.
 
 Puerto: `8006` · Documentación interactiva (Swagger): `/docs`
@@ -30,6 +31,10 @@ Los logs se guardan en `logs/app.log` (rotación diaria, 30 días). Cada petici�
 | `NEG_DB_DRIVER`, `NEG_DB_HOST`, `NEG_DB_PORT`, `NEG_DB_NAME`, `NEG_DB_USER`, `NEG_DB_PASSWORD`, `NEG_DB_EXTRA_PARAMS` | Instancia de **Negocio** |
 | `CORE_URL` | API interna que genera la predicción (devuelve `base_prediccion_id`) |
 | `PRED_URL_TEMPLATE` | API interna que devuelve el resultado; usa `{id}` como marcador |
+| `SMTP_HOST`, `SMTP_PORT` | Servidor de correo (por defecto `smtp.office365.com` y `587`) |
+| `SMTP_USER`, `SMTP_PASSWORD` | Cuenta que envía las alertas |
+| `SMTP_REMITENTE` | Dirección que aparece como remitente (opcional; por defecto `SMTP_USER`) |
+| `ALERTA_DESTINATARIOS` | Destinatarios de las alertas, separados por coma |
 
 Si no se definen usuario y contraseña de una base, se usa autenticación de Windows (`Trusted_Connection`).
 
@@ -48,6 +53,10 @@ routers/                Endpoints
 services/               Lógica de negocio
   modelos/core_client.py   Flujo común de los modelos de score
   query/query_builder.py   Construcción y validación de SELECT / UPDATE / INSERT
+  alertas/                 Proceso de validación y envío de correo
+    validacion_queries.py    Querys de Riesgo y Negocio
+    validacion_service.py    Cruce de resultados y armado del correo
+    correo_client.py         Envío por SMTP
 ```
 
 ---
@@ -107,6 +116,40 @@ Códigos de error: `400` validación de la consulta, `422` body inválido, `500`
 
 ```
 concat('riesgo.dbo.exc_scr (num_sol, periodo, Cod_mes) values (''', variables('num_sol'), ''', ''', variables('periodo'), ''', ''', variables('cod_mes'), ''')')
+```
+
+### Alertas de validación — `/alertas/validacion`
+
+Compara las solicitudes de un día en **Riesgo** contra las registradas en **Negocio** y envía por correo las que faltan.
+
+1. `df_riesgo_val`: solicitudes del servicio `26201` con categoría laboral `1`, `4` o `5`, creadas en `fecha` (servidor de Riesgo).
+2. `df_val_negocio`: `Negocio.dbo.SOL_TPO_GES` con `Est_Ing = 'Credimaf'` y el `cod_mes` de `fecha` (servidor de Negocio).
+3. `df_final_val`: filas de `df_riesgo_val` cuya `solicitud` **no** está en `df_val_negocio`.
+
+| Método | Ruta | Qué hace |
+|---|---|---|
+| GET | `/alertas/validacion/preview` | Devuelve el `df_final_val` en JSON, sin enviar correo |
+| GET | `/alertas/validacion/preview-correo` | Muestra en HTML el correo tal como se enviaría, sin enviarlo |
+| POST | `/alertas/validacion/ejecutar` | Ejecuta el proceso y envía el correo, con el resultado adjunto en CSV |
+
+Parámetro opcional `fecha` (`YYYY-MM-DD`): fecha de creación de las solicitudes. Si no se envía, se toma el día anterior.
+
+```
+GET /alertas/validacion/preview?fecha=2026-11-11
+```
+
+Respuesta de `/preview`: `{"fecha", "cod_mes", "rows_riesgo", "rows_negocio", "rows_final", "data": [...]}`.
+
+**Notas**
+
+- El cruce usa la columna `solicitud` en ambos resultados (sin importar mayúsculas) y compara los valores como texto. Si en una base vienen con ceros a la izquierda y en la otra no, no coinciden.
+- Aunque no haya solicitudes pendientes, el correo se envía indicando que todas se encontraron en Negocio.
+- Si Office 365 tiene desactivado el envío SMTP con usuario y contraseña, el envío falla con un error de autenticación.
+
+**Ejecución semanal (lunes)** con el Programador de tareas de Windows, desde la carpeta del proyecto:
+
+```
+schtasks /create /tn "Alerta Validacion" /sc weekly /d MON /st 08:00 /tr "cmd /c cd /d <ruta_del_proyecto> && uv run python -m services.alertas.validacion_service"
 ```
 
 ### Stored procedures — `/sp`
