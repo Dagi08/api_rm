@@ -136,7 +136,8 @@ Compara las solicitudes de una **semana** (lunes a domingo) en **Riesgo** contra
 2. `df_val_negocio`: `Negocio.dbo.SOL_TPO_GES` con `Est_Ing = 'Credimaf'` y los `cod_mes` de la semana; si la semana cruza de mes, se consultan los dos (servidor de Negocio).
 3. `df_final_val`: filas de `df_riesgo_val` cuya `solicitud` **no** está en `df_val_negocio`.
 4. `df_snowflake`: `DB_DEV.SC_SLV_RIESGOS.AGT_SAGI_BT_SOLICITUD` (con el nombre de `AGT_SAGI_BT_PERSONA`) con `FECHA_CARGA` dentro de la semana.
-5. Comparación: `df_final_val.solicitud` contra `df_snowflake.INSTANCIA`.
+5. `df_snowflake_val`: `df_snowflake` sin las instancias que están en `df_val_negocio` (el mismo filtro que se aplica a Riesgo).
+6. Comparación: `df_final_val.solicitud` contra `df_snowflake_val.INSTANCIA`.
 
 | Método | Ruta | Qué hace |
 |---|---|---|
@@ -167,7 +168,9 @@ Respuesta de `/preview`: `{"fecha_inicio", "fecha_fin", "cod_meses", "rows_riesg
 | `solicitudes_unicas_df_final` | Solicitudes distintas en `df_final_val` |
 | `solicitudes_duplicadas_df_final` | Solicitudes que aparecen en más de una fila |
 | `filas_duplicadas_df_final` | Filas sobrantes por esas repeticiones (`filas - únicas`) |
-| `filas_snowflake`, `instancias_unicas_snowflake`, `instancias_duplicadas_snowflake`, `filas_duplicadas_snowflake` | Lo mismo para `df_snowflake` |
+| `filas_snowflake_original` | Filas que trajo la query de Snowflake, antes de quitar las de Negocio |
+| `instancias_quitadas_por_negocio` | Instancias de Snowflake que se quitaron por estar en Negocio |
+| `filas_snowflake`, `instancias_unicas_snowflake`, `instancias_duplicadas_snowflake`, `filas_duplicadas_snowflake` | Lo mismo que para `df_final_val`, sobre `df_snowflake_val` (ya sin Negocio) |
 | `diferencia` | `solicitudes_unicas_df_final - instancias_unicas_snowflake` |
 | `en_ambos` | Solicitudes que están en los dos |
 | `faltan_en_snowflake` | Solicitudes de `df_final_val` que no están en Snowflake |
@@ -179,7 +182,8 @@ Respuesta de `/preview`: `{"fecha_inicio", "fecha_fin", "cod_meses", "rows_riesg
 |---|---|
 | `resumen` | Los indicadores de la tabla anterior |
 | `df_final_val` | Solicitudes de Riesgo no encontradas en Negocio (todas las filas, con repeticiones) |
-| `snowflake` | Resultado de la query de Snowflake (todas las filas) |
+| `snowflake` | Resultado de la query de Snowflake sin las instancias que están en Negocio (`df_snowflake_val`, todas las filas) |
+| `snowflake_en_negocio` | Filas de Snowflake que se quitaron por estar en Negocio |
 | `union` | Ambos df unidos por `clave_cruce`, una fila por solicitud/instancia; la columna `estado` indica `ambos`, `solo_df_final` o `solo_snowflake` |
 | `faltan_en_snowflake` | Solicitudes de `df_final_val` que no están en Snowflake (una fila por solicitud) |
 | `solo_en_snowflake` | Instancias de Snowflake que no están en `df_final_val` (una fila por instancia) |

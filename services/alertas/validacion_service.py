@@ -209,7 +209,8 @@ def generar_validacion(fecha: date | None = None) -> dict:
     2. df_val_negocio: SOL_TPO_GES de los cod_mes de la semana
     3. df_final_val: solicitudes de riesgo que NO estan en negocio
     4. df_snowflake: solicitudes cargadas en Snowflake
-    5. comparacion: df_final_val vs df_snowflake (resumen, union y faltantes)
+    5. df_snowflake_val: df_snowflake sin las instancias que estan en negocio
+    6. comparacion: df_final_val vs df_snowflake_val (resumen, union y faltantes)
     """
 
     riesgo = consultar_riesgo_val(fecha)
@@ -218,18 +219,47 @@ def generar_validacion(fecha: date | None = None) -> dict:
     df_riesgo_val = riesgo["df"]
     df_val_negocio = negocio["df"]
 
+    sol_negocio = set()
+    if not df_val_negocio.empty:
+        sol_negocio = set(_normalizar(df_val_negocio[_columna_solicitud(df_val_negocio, "df_val_negocio")]))
+
     df_final_val = df_riesgo_val
 
-    if not df_riesgo_val.empty and not df_val_negocio.empty:
-        col_riesgo = _columna_solicitud(df_riesgo_val, "df_riesgo_val")
-        col_negocio = _columna_solicitud(df_val_negocio, "df_val_negocio")
-
-        sol_negocio = set(_normalizar(df_val_negocio[col_negocio]))
-        encontrados = _normalizar(df_riesgo_val[col_riesgo]).isin(sol_negocio)
+    if not df_riesgo_val.empty and sol_negocio:
+        encontrados = _normalizar(df_riesgo_val[_columna_solicitud(df_riesgo_val, "df_riesgo_val")]).isin(sol_negocio)
         df_final_val = df_riesgo_val[~encontrados]
 
     df_final_val = df_final_val.reset_index(drop=True)
+
+    # -------- SNOWFLAKE: se quitan tambien las instancias que estan en Negocio --------
     df_snowflake = consultar_snowflake_val(fecha)["df"]
+    df_snowflake_val = df_snowflake
+    df_snowflake_negocio = df_snowflake.iloc[0:0]
+
+    if not df_snowflake.empty and sol_negocio:
+        en_negocio = _normalizar(df_snowflake[_buscar_columna(df_snowflake, COL_INSTANCIA, "df_snowflake")]).isin(sol_negocio)
+        df_snowflake_val = df_snowflake[~en_negocio].reset_index(drop=True)
+        df_snowflake_negocio = df_snowflake[en_negocio].reset_index(drop=True)
+
+    comparacion = comparar_con_snowflake(df_final_val, df_snowflake_val)
+
+    instancias_negocio = 0
+    if not df_snowflake_negocio.empty:
+        instancias_negocio = _normalizar(df_snowflake_negocio[_buscar_columna(df_snowflake_negocio, COL_INSTANCIA, "df_snowflake")]).nunique()
+
+    # Lo quitado de Snowflake por estar en Negocio va antes de los datos de Snowflake ya filtrado
+    resumen = comparacion["resumen"]
+    comparacion["resumen"] = {
+        "filas_df_final": resumen["filas_df_final"],
+        "solicitudes_unicas_df_final": resumen["solicitudes_unicas_df_final"],
+        "solicitudes_duplicadas_df_final": resumen["solicitudes_duplicadas_df_final"],
+        "filas_duplicadas_df_final": resumen["filas_duplicadas_df_final"],
+        "filas_snowflake_original": len(df_snowflake),
+        "instancias_quitadas_por_negocio": instancias_negocio,
+        **{k: v for k, v in resumen.items() if k not in (
+            "filas_df_final", "solicitudes_unicas_df_final", "solicitudes_duplicadas_df_final", "filas_duplicadas_df_final"
+        )},
+    }
 
     return {
         "fecha_inicio": riesgo["fecha_inicio"],
@@ -239,7 +269,9 @@ def generar_validacion(fecha: date | None = None) -> dict:
         "df_val_negocio": df_val_negocio,
         "df_final_val": df_final_val,
         "df_snowflake": df_snowflake,
-        "comparacion": comparar_con_snowflake(df_final_val, df_snowflake),
+        "df_snowflake_val": df_snowflake_val,
+        "df_snowflake_negocio": df_snowflake_negocio,
+        "comparacion": comparacion,
     }
 
 
@@ -268,7 +300,8 @@ def generar_excel(resultado: dict) -> bytes:
     hojas = {
         "resumen": df_resumen,
         "df_final_val": resultado["df_final_val"],
-        "snowflake": resultado["df_snowflake"],
+        "snowflake": resultado["df_snowflake_val"],
+        "snowflake_en_negocio": resultado["df_snowflake_negocio"],
         "union": comparacion["df_union"],
         "faltan_en_snowflake": comparacion["df_faltan_snowflake"],
         "solo_en_snowflake": comparacion["df_solo_snowflake"],
@@ -314,7 +347,8 @@ def armar_correo(resultado: dict) -> tuple[str, str]:
         <p><b>Comparación con Snowflake (misma semana)</b></p>
         <ul>
             <li><b>df_final_val:</b> {resumen["filas_df_final"]} filas | {resumen["solicitudes_unicas_df_final"]} solicitudes únicas | {resumen["solicitudes_duplicadas_df_final"]} solicitudes duplicadas ({resumen["filas_duplicadas_df_final"]} filas repetidas)</li>
-            <li><b>Snowflake:</b> {resumen["filas_snowflake"]} filas | {resumen["instancias_unicas_snowflake"]} instancias únicas | {resumen["instancias_duplicadas_snowflake"]} instancias duplicadas ({resumen["filas_duplicadas_snowflake"]} filas repetidas)</li>
+            <li><b>Snowflake (original):</b> {resumen["filas_snowflake_original"]} filas | {resumen["instancias_quitadas_por_negocio"]} instancias quitadas por estar en Negocio</li>
+            <li><b>Snowflake (sin Negocio):</b> {resumen["filas_snowflake"]} filas | {resumen["instancias_unicas_snowflake"]} instancias únicas | {resumen["instancias_duplicadas_snowflake"]} instancias duplicadas ({resumen["filas_duplicadas_snowflake"]} filas repetidas)</li>
             <li><b>Diferencia (únicos):</b> {resumen["diferencia"]}</li>
             <li><b>En ambos:</b> {resumen["en_ambos"]}</li>
             <li><b>Faltan en Snowflake:</b> {resumen["faltan_en_snowflake"]}</li>
