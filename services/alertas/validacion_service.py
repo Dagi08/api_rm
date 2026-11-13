@@ -570,6 +570,28 @@ def ejecutar_validacion(fecha: date | None = None) -> dict:
     }
 
 
+def enviar_prueba(fecha: date | None = None, destinatarios: str | None = None) -> dict:
+    """
+    Envia el mismo correo de la validacion con [PRUEBA] en el asunto, para ver como llega a la bandeja.
+    destinatarios: correos separados por coma. Si no se envia, usa ALERTA_DESTINATARIOS
+    """
+
+    resultado = generar_validacion(fecha)
+    asunto, html = armar_correo(resultado)
+    asunto = f"[PRUEBA] {asunto}"
+
+    xlsx_mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    enviar_correo(asunto, html, [(nombre_excel(resultado), generar_excel(resultado), xlsx_mime)], destinatarios)
+
+    return {
+        "success": True,
+        "fecha_inicio": resultado["fecha_inicio"].isoformat(),
+        "fecha_fin": resultado["fecha_fin"].isoformat(),
+        "resumen": resultado["comparacion"]["resumen"],
+        "asunto": asunto
+    }
+
+
 if __name__ == "__main__":
     # Ejecucion programada (Programador de tareas de Windows):
     # uv run python -m services.alertas.validacion_service

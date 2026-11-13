@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import HTMLResponse, Response
 from services.alertas.validacion_service import (
     generar_validacion, armar_correo, ejecutar_validacion, consultar_riesgo_val, consultar_negocio_val,
-    consultar_snowflake_val, generar_excel, nombre_excel
+    consultar_snowflake_val, generar_excel, nombre_excel, enviar_prueba
 )
 
 router = APIRouter(prefix="/validacion", tags=["ALERTA VALIDACION"])
@@ -186,6 +186,19 @@ def ejecutar(fecha: date | None = Query(None, description=DESC_FECHA)):
     """Ejecuta el proceso y envia el correo"""
     try:
         return ejecutar_validacion(fecha)
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/enviar-prueba")
+def enviar_correo_prueba(
+    fecha: date | None = Query(None, description=DESC_FECHA),
+    destinatarios: str | None = Query(None, description="Correos separados por coma. Por defecto, ALERTA_DESTINATARIOS"),
+    ):
+    """Envia el correo de la validacion con [PRUEBA] en el asunto, para ver como llega a la bandeja"""
+    try:
+        return enviar_prueba(fecha, destinatarios)
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

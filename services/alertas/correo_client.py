@@ -3,13 +3,15 @@ from email.message import EmailMessage
 from core.config import settings
 
 
-def enviar_correo(asunto: str, html: str, adjuntos: list[tuple[str, bytes, str]] | None = None):
+def enviar_correo(asunto: str, html: str, adjuntos: list[tuple[str, bytes, str]] | None = None,
+                  destinatarios: str | None = None):
     """
     Envia un correo por SMTP (Gmail).
     adjuntos: lista de (nombre_archivo, contenido, mime) ej: ("data.csv", b"...", "text/csv")
+    destinatarios: correos separados por coma. Si no se envia, usa ALERTA_DESTINATARIOS
     """
 
-    destinatarios = [d.strip() for d in (settings.ALERTA_DESTINATARIOS or "").split(",") if d.strip()]
+    destinatarios = [d.strip() for d in (destinatarios or settings.ALERTA_DESTINATARIOS or "").split(",") if d.strip()]
 
     if not destinatarios:
         raise Exception("No hay destinatarios configurados en ALERTA_DESTINATARIOS")
