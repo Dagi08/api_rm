@@ -135,7 +135,7 @@ Compara las solicitudes de una **semana** (lunes a domingo) en **Riesgo** contra
 1. `df_riesgo_val`: solicitudes del servicio `26201` con categoría laboral `1`, `4` o `5`, con `fech_creacion` dentro de la semana (servidor de Riesgo).
 2. `df_val_negocio`: `Negocio.dbo.SOL_TPO_GES` con `Est_Ing = 'Credimaf'` y los `cod_mes` de la semana; si la semana cruza de mes, se consultan los dos (servidor de Negocio).
 3. `df_final_val`: filas de `df_riesgo_val` cuya `solicitud` **no** está en `df_val_negocio`.
-4. `df_snowflake`: `DB_DEV.SC_SLV_RIESGOS.AGT_SAGI_BT_SOLICITUD` (con el nombre de `AGT_SAGI_BT_PERSONA`) con `FECHA_CARGA` dentro de la semana.
+4. `df_snowflake`: `DB_DEV.SC_SLV_RIESGOS.AGT_SAGI_BT_SOLICITUD` (con el nombre de `AGT_SAGI_BT_PERSONA`) con `FECHA_CARGA` desde el lunes hasta **2 días después del domingo** (`DIAS_EXTRA_SNOWFLAKE`), porque el worker encola las instancias y puede demorar en insertarlas.
 5. `df_snowflake_val`: `df_snowflake` sin las instancias que están en `df_val_negocio` (el mismo filtro que se aplica a Riesgo).
 6. Comparación: `df_final_val.solicitud` contra `df_snowflake_val.INSTANCIA`.
 
@@ -242,7 +242,7 @@ Sirve para revisar el nombre de la columna de solicitud en Negocio y si los valo
 
 - El cruce usa la columna `solicitud` en ambos resultados (sin importar mayúsculas) y compara los valores como texto. Si en una base vienen con ceros a la izquierda y en la otra no, no coinciden.
 - El cruce con Snowflake usa `INSTANCIA` y también compara como texto.
-- Riesgo filtra la semana por `fech_creacion` (fecha de la evaluación) y Snowflake por `FECHA_CARGA`. Una solicitud evaluada el domingo y cargada en Snowflake el lunes queda en semanas distintas y puede aparecer como faltante.
+- Riesgo filtra la semana por `fech_creacion` (fecha de la evaluación) y Snowflake por `FECHA_CARGA`. Para que una solicitud evaluada al final de la semana y cargada después no aparezca como faltante, Snowflake toma 2 días extra. Por eso `solo_en_snowflake` puede incluir instancias del lunes y martes de la semana siguiente.
 - Aunque no haya solicitudes pendientes, el correo se envía con el resumen.
 - Si Gmail responde con un error de autenticación (`535`), revisar que `SMTP_PASSWORD` sea una contraseña de aplicación (requiere la verificación en 2 pasos activa en la cuenta).
 - Los correos enviados desde un Gmail a un dominio de empresa pueden llegar a spam o cuarentena.

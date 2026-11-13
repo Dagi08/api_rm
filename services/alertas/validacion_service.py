@@ -116,15 +116,21 @@ def consultar_negocio_val(fecha: date | None = None) -> dict:
     }
 
 
+# Snowflake se carga con un worker que encola las instancias y puede demorar en insertarlas,
+# por eso su rango de FECHA_CARGA se extiende estos dias despues del domingo
+DIAS_EXTRA_SNOWFLAKE = 2
+
+
 def consultar_snowflake_val(fecha: date | None = None) -> dict:
-    """df_snowflake: solicitudes cargadas en Snowflake en la semana de fecha"""
+    """df_snowflake: solicitudes cargadas en Snowflake en la semana de fecha + DIAS_EXTRA_SNOWFLAKE"""
 
     inicio, fin, desde, hasta = _rango(fecha)
-    params = (desde, hasta)
+    params = (desde, hasta + timedelta(days=DIAS_EXTRA_SNOWFLAKE))
 
     return {
         "fecha_inicio": inicio,
         "fecha_fin": fin,
+        "fecha_fin_carga": fin + timedelta(days=DIAS_EXTRA_SNOWFLAKE),
         "query": _query_con_valores(QUERY_SNOWFLAKE_VAL, params),
         "df": _consultar_df(get_connection_snowflake, QUERY_SNOWFLAKE_VAL, params),
     }
@@ -209,7 +215,7 @@ def generar_validacion(fecha: date | None = None) -> dict:
     1. df_riesgo_val: solicitudes del servidor Riesgos
     2. df_val_negocio: SOL_TPO_GES de los cod_mes de la semana
     3. df_final_val: solicitudes de riesgo que NO estan en negocio
-    4. df_snowflake: solicitudes cargadas en Snowflake
+    4. df_snowflake: solicitudes cargadas en Snowflake (semana + DIAS_EXTRA_SNOWFLAKE por la cola del worker)
     5. df_snowflake_val: df_snowflake sin las instancias que estan en negocio
     6. comparacion: df_final_val vs df_snowflake_val (resumen, union y faltantes)
     """
@@ -456,7 +462,8 @@ def armar_correo(resultado: dict) -> tuple[str, str]:
             ["2. Registradas en Negocio", f'Negocio ({", ".join(str(m) for m in resultado["cod_meses"])})',
              _n(len(df_negocio)), _n(_unicos(df_negocio, COL_SOLICITUD))],
             ["3. Riesgos sin Negocio", "df_final_val", _n(resumen["filas_df_final"]), _n(resumen["solicitudes_unicas_df_final"])],
-            ["4. Cargadas en la semana", "Snowflake", _n(resumen["filas_snowflake_original"]),
+            [f"4. Cargadas en la semana + {DIAS_EXTRA_SNOWFLAKE} días (hasta "
+             f"{(resultado['fecha_fin'] + timedelta(days=DIAS_EXTRA_SNOWFLAKE)).strftime('%d/%m/%Y')})", "Snowflake", _n(resumen["filas_snowflake_original"]),
              _n(resumen["instancias_unicas_snowflake"] + resumen["instancias_quitadas_por_negocio"])],
             ["5. Quitadas por estar en Negocio", "Snowflake", "", _n(resumen["instancias_quitadas_por_negocio"])],
             ["6. Snowflake sin Negocio", "Snowflake", _n(resumen["filas_snowflake"]), _n(resumen["instancias_unicas_snowflake"])],
