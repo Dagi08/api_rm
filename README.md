@@ -190,7 +190,12 @@ Respuesta de `/preview`: `{"fecha_inicio", "fecha_fin", "cod_meses", "rows_riesg
 
 Una solicitud se repite en `df_final_val` porque en Riesgo se evalúa varias veces (cada evaluación tiene su propio `ident_pwc_solicitud`) y porque el cliente puede tener más de un empleador (`ruc_empleador`).
 
-El correo muestra el resumen y la tabla de solicitudes que faltan en Snowflake; el detalle completo va en el Excel.
+**Correo.** La condición principal es `faltan_en_snowflake`:
+
+- **Mayor a 0** → asunto `[ALERTA] Snowflake: N solicitudes sin cargar | Semana ...` y aviso en rojo para revisar el proceso que inserta los datos en Snowflake.
+- **Igual a 0** → asunto `[OK] Validación Snowflake | Semana ...` y aviso en verde.
+
+El cuerpo incluye los indicadores principales, el resultado de la comparación, la tabla de solicitudes faltantes (hasta 50; el resto en la hoja `faltan_en_snowflake`) y el detalle de cada paso del proceso. Usa tablas con estilos en línea para que se vea igual en Outlook y Gmail. `/preview-correo` lo muestra con el asunto en una barra superior.
 
 **Validar cada query por separado**
 

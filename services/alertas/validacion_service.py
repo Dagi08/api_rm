@@ -1,4 +1,5 @@
 from datetime import date, datetime, timedelta
+from html import escape
 from io import BytesIO
 
 import pandas as pd
@@ -320,45 +321,231 @@ def nombre_excel(resultado: dict) -> str:
     return f"validacion_{resultado['fecha_inicio'].strftime('%Y%m%d')}_{resultado['fecha_fin'].strftime('%Y%m%d')}.xlsx"
 
 
+# -------- CORREO (HTML con estilos en linea: compatible con Outlook y Gmail) --------
+
+COLOR = {
+    "marca": "#1F3864",
+    "texto": "#262626",
+    "suave": "#595959",
+    "borde": "#D9D9D9",
+    "cabecera": "#EEF2F8",
+    "zebra": "#F7F9FC",
+    "rojo": "#C00000",
+    "rojo_fondo": "#FDECEA",
+    "verde": "#2E7D32",
+    "verde_fondo": "#E8F5E9",
+    "ambar": "#B26A00",
+}
+
+# Columnas de df_final_val que se muestran en la tabla de faltantes (el resto va en el Excel)
+COLUMNAS_FALTANTES = {
+    "solicitud": "Solicitud",
+    "ident_pwc_solicitud": "Id evaluación",
+    "identificador": "Documento",
+    "desc_respuesta": "Respuesta",
+    "i815_categoria_laboral_desc": "Categoría laboral",
+    "score_experian": "Score Experian",
+    "fech_creacion": "Fecha evaluación",
+}
+MAX_FILAS_CORREO = 50
+
+
+def _n(valor) -> str:
+    return f"{valor:,}"
+
+
+def _celda(valor) -> str:
+    if valor is None or (isinstance(valor, float) and pd.isna(valor)) or valor is pd.NaT:
+        return ""
+    if isinstance(valor, (datetime, pd.Timestamp)):
+        return valor.strftime("%d/%m/%Y %H:%M")
+    if isinstance(valor, float) and valor.is_integer():
+        return str(int(valor))
+    return escape(str(valor))
+
+
+def _unicos(df: pd.DataFrame, nombre: str) -> int:
+    if df.empty:
+        return 0
+    return _normalizar(df[_buscar_columna(df, nombre, "df")]).nunique()
+
+
+def _tabla(cabeceras: list[str], filas: list[list[str]], alinear_derecha: set[int] = frozenset()) -> str:
+    th = "".join(
+        f'<th align="{"right" if i in alinear_derecha else "left"}" style="padding:8px 10px;background:{COLOR["cabecera"]};'
+        f'color:{COLOR["marca"]};font-size:12px;border-bottom:2px solid {COLOR["marca"]};">{c}</th>'
+        for i, c in enumerate(cabeceras)
+    )
+    tr = ""
+    for n, fila in enumerate(filas):
+        fondo = COLOR["zebra"] if n % 2 else "#FFFFFF"
+        tr += "<tr>" + "".join(
+            f'<td align="{"right" if i in alinear_derecha else "left"}" style="padding:7px 10px;background:{fondo};'
+            f'border-bottom:1px solid {COLOR["borde"]};font-size:12px;color:{COLOR["texto"]};">{v}</td>'
+            for i, v in enumerate(fila)
+        ) + "</tr>"
+
+    return (f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
+            f'style="border-collapse:collapse;border:1px solid {COLOR["borde"]};">'
+            f'<tr>{th}</tr>{tr}</table>')
+
+
+def _tarjeta(titulo: str, valor: str, detalle: str, color: str) -> str:
+    return (f'<td width="25%" valign="top" style="padding:6px;">'
+            f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
+            f'style="border:1px solid {COLOR["borde"]};border-top:4px solid {color};background:#FFFFFF;">'
+            f'<tr><td style="padding:12px 10px;">'
+            f'<div style="font-size:11px;color:{COLOR["suave"]};text-transform:uppercase;letter-spacing:.5px;">{titulo}</div>'
+            f'<div style="font-size:26px;font-weight:bold;color:{color};padding:4px 0;">{valor}</div>'
+            f'<div style="font-size:11px;color:{COLOR["suave"]};">{detalle}</div>'
+            f'</td></tr></table></td>')
+
+
+def _titulo_seccion(texto: str) -> str:
+    return (f'<tr><td style="padding:22px 24px 8px;font-size:15px;font-weight:bold;color:{COLOR["marca"]};">'
+            f'{texto}</td></tr>')
+
+
 def armar_correo(resultado: dict) -> tuple[str, str]:
-    df_final_val = resultado["df_final_val"]
     resumen = resultado["comparacion"]["resumen"]
     df_faltan = resultado["comparacion"]["df_faltan_snowflake"]
     periodo = f"{resultado['fecha_inicio'].strftime('%d/%m/%Y')} al {resultado['fecha_fin'].strftime('%d/%m/%Y')}"
+    faltan = resumen["faltan_en_snowflake"]
+    alerta = faltan > 0
 
-    asunto = f"Alerta validación solicitudes {periodo} - {resumen['faltan_en_snowflake']} no encontradas en Snowflake"
-
-    if df_faltan.empty:
-        tabla = "<p>No hay solicitudes faltantes: todas las de df_final_val se encontraron en Snowflake.</p>"
+    # -------- ASUNTO --------
+    if alerta:
+        asunto = f"[ALERTA] Snowflake: {_n(faltan)} solicitudes sin cargar | Semana {periodo}"
     else:
-        tabla = "<p><b>Solicitudes que faltan en Snowflake:</b></p>" + df_faltan.to_html(index=False, na_rep="", border=1, justify="left")
+        asunto = f"[OK] Validación Snowflake | Semana {periodo}"
 
-    html = f"""
-    <html>
-    <body style="font-family: Calibri, Arial, sans-serif; font-size: 13px;">
-        <p>Resultado del proceso de validación de solicitudes.</p>
-        <ul>
-            <li><b>Semana:</b> {periodo}</li>
-            <li><b>Cod. mes Negocio:</b> {", ".join(str(m) for m in resultado["cod_meses"])}</li>
-            <li><b>Solicitudes en Riesgos:</b> {len(resultado["df_riesgo_val"])}</li>
-            <li><b>Registros en Negocio:</b> {len(resultado["df_val_negocio"])}</li>
-            <li><b>Solicitudes no encontradas en Negocio (df_final_val):</b> {len(df_final_val)}</li>
-        </ul>
-        <p><b>Comparación con Snowflake (misma semana)</b></p>
-        <ul>
-            <li><b>df_final_val:</b> {resumen["filas_df_final"]} filas | {resumen["solicitudes_unicas_df_final"]} solicitudes únicas | {resumen["solicitudes_duplicadas_df_final"]} solicitudes duplicadas ({resumen["filas_duplicadas_df_final"]} filas repetidas)</li>
-            <li><b>Snowflake (original):</b> {resumen["filas_snowflake_original"]} filas | {resumen["instancias_quitadas_por_negocio"]} instancias quitadas por estar en Negocio</li>
-            <li><b>Snowflake (sin Negocio):</b> {resumen["filas_snowflake"]} filas | {resumen["instancias_unicas_snowflake"]} instancias únicas | {resumen["instancias_duplicadas_snowflake"]} instancias duplicadas ({resumen["filas_duplicadas_snowflake"]} filas repetidas)</li>
-            <li><b>Diferencia (únicos):</b> {resumen["diferencia"]}</li>
-            <li><b>En ambos:</b> {resumen["en_ambos"]}</li>
-            <li><b>Faltan en Snowflake:</b> {resumen["faltan_en_snowflake"]}</li>
-            <li><b>Solo en Snowflake:</b> {resumen["solo_en_snowflake"]}</li>
-        </ul>
-        {tabla}
-        <p>El detalle completo está en el Excel adjunto.</p>
-    </body>
-    </html>
-    """
+    # -------- ESTADO --------
+    if alerta:
+        estado = (
+            f'<td style="padding:16px 20px;background:{COLOR["rojo_fondo"]};border-left:6px solid {COLOR["rojo"]};">'
+            f'<div style="font-size:16px;font-weight:bold;color:{COLOR["rojo"]};">'
+            f'&#9888; ALERTA: {_n(faltan)} solicitud{"es" if faltan != 1 else ""} no se encuentra{"n" if faltan != 1 else ""} en Snowflake</div>'
+            f'<div style="font-size:13px;color:{COLOR["texto"]};padding-top:6px;">'
+            f'Snowflake tiene menos solicitudes que Riesgos para esta semana. '
+            f'<b>Revisar el proceso que inserta los datos en Snowflake.</b> El detalle está en la tabla de abajo y en el Excel adjunto.</div></td>'
+        )
+    else:
+        estado = (
+            f'<td style="padding:16px 20px;background:{COLOR["verde_fondo"]};border-left:6px solid {COLOR["verde"]};">'
+            f'<div style="font-size:16px;font-weight:bold;color:{COLOR["verde"]};">&#10004; Todo en orden</div>'
+            f'<div style="font-size:13px;color:{COLOR["texto"]};padding-top:6px;">'
+            f'Todas las solicitudes de Riesgos de la semana se encuentran en Snowflake.</div></td>'
+        )
+
+    # -------- INDICADORES PRINCIPALES --------
+    tarjetas = (
+        _tarjeta("Solicitudes Riesgos", _n(resumen["solicitudes_unicas_df_final"]), "sin las de Negocio", COLOR["marca"])
+        + _tarjeta("Instancias Snowflake", _n(resumen["instancias_unicas_snowflake"]), "sin las de Negocio", COLOR["marca"])
+        + _tarjeta("Faltan en Snowflake", _n(faltan), "requiere revisión" if alerta else "sin pendientes",
+                   COLOR["rojo"] if alerta else COLOR["verde"])
+        + _tarjeta("Solo en Snowflake", _n(resumen["solo_en_snowflake"]), "no están en Riesgos", COLOR["suave"])
+    )
+
+    # -------- DETALLE DEL PROCESO --------
+    df_riesgo = resultado["df_riesgo_val"]
+    df_negocio = resultado["df_val_negocio"]
+    proceso = _tabla(
+        ["Paso", "Fuente", "Filas", "Únicos"],
+        [
+            ["1. Solicitudes de la semana", "Riesgos", _n(len(df_riesgo)), _n(_unicos(df_riesgo, COL_SOLICITUD))],
+            ["2. Registradas en Negocio", f'Negocio ({", ".join(str(m) for m in resultado["cod_meses"])})',
+             _n(len(df_negocio)), _n(_unicos(df_negocio, COL_SOLICITUD))],
+            ["3. Riesgos sin Negocio", "df_final_val", _n(resumen["filas_df_final"]), _n(resumen["solicitudes_unicas_df_final"])],
+            ["4. Cargadas en la semana", "Snowflake", _n(resumen["filas_snowflake_original"]),
+             _n(resumen["instancias_unicas_snowflake"] + resumen["instancias_quitadas_por_negocio"])],
+            ["5. Quitadas por estar en Negocio", "Snowflake", "", _n(resumen["instancias_quitadas_por_negocio"])],
+            ["6. Snowflake sin Negocio", "Snowflake", _n(resumen["filas_snowflake"]), _n(resumen["instancias_unicas_snowflake"])],
+        ],
+        alinear_derecha={2, 3},
+    )
+
+    # -------- RESULTADO DE LA COMPARACION --------
+    def _resaltado(valor: int, color: str) -> str:
+        return f'<b style="color:{color};">{_n(valor)}</b>'
+
+    diferencia = resumen["diferencia"]
+    comparacion = _tabla(
+        ["Indicador", "Cantidad"],
+        [
+            ["En ambos (Riesgos y Snowflake)", _resaltado(resumen["en_ambos"], COLOR["verde"])],
+            ["Faltan en Snowflake", _resaltado(faltan, COLOR["rojo"] if alerta else COLOR["verde"])],
+            ["Solo en Snowflake", _n(resumen["solo_en_snowflake"])],
+            ["Diferencia (Riesgos − Snowflake, únicos)",
+             _resaltado(diferencia, COLOR["rojo"] if diferencia > 0 else COLOR["texto"])],
+            ["Solicitudes con varias filas en Riesgos", _n(resumen["solicitudes_duplicadas_df_final"])],
+            ["Instancias con varias filas en Snowflake", _n(resumen["instancias_duplicadas_snowflake"])],
+        ],
+        alinear_derecha={1},
+    )
+
+    # -------- SOLICITUDES FALTANTES --------
+    faltantes = ""
+    if alerta:
+        columnas = [c for c in df_faltan.columns if c.lower() in COLUMNAS_FALTANTES] or list(df_faltan.columns)
+        cabeceras = [COLUMNAS_FALTANTES.get(c.lower(), c) for c in columnas]
+        filas = [[_celda(v) for v in fila] for fila in df_faltan[columnas].head(MAX_FILAS_CORREO).itertuples(index=False)]
+        nota = ""
+        if len(df_faltan) > MAX_FILAS_CORREO:
+            nota = (f'<div style="font-size:12px;color:{COLOR["ambar"]};padding-top:6px;">'
+                    f'Se muestran {MAX_FILAS_CORREO} de {_n(len(df_faltan))}. La lista completa está en la hoja '
+                    f'<b>faltan_en_snowflake</b> del Excel adjunto.</div>')
+        faltantes = (_titulo_seccion("Solicitudes que faltan en Snowflake")
+                     + f'<tr><td style="padding:0 24px;">{_tabla(cabeceras, filas)}{nota}</td></tr>')
+
+    html = f"""<!DOCTYPE html>
+<html lang="es">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+<body style="margin:0;padding:0;background:#F2F4F7;font-family:Segoe UI, Calibri, Arial, sans-serif;color:{COLOR["texto"]};">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F2F4F7;">
+<tr><td align="center" style="padding:24px 12px;">
+<table role="presentation" width="720" cellpadding="0" cellspacing="0" style="max-width:720px;width:100%;background:#FFFFFF;border:1px solid {COLOR["borde"]};">
+
+    <tr><td style="background:{COLOR["marca"]};padding:20px 24px;">
+        <div style="font-size:20px;font-weight:bold;color:#FFFFFF;">Validación de carga en Snowflake</div>
+        <div style="font-size:13px;color:#D6DEEB;padding-top:4px;">Semana del {periodo} &nbsp;|&nbsp; Riesgos vs Snowflake</div>
+    </td></tr>
+
+    <tr><td style="padding:20px 24px 0;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>{estado}</tr></table>
+    </td></tr>
+
+    <tr><td style="padding:14px 18px 0;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>{tarjetas}</tr></table>
+    </td></tr>
+
+    {_titulo_seccion("Resultado de la comparación")}
+    <tr><td style="padding:0 24px;">{comparacion}</td></tr>
+
+    {faltantes}
+
+    {_titulo_seccion("Detalle del proceso")}
+    <tr><td style="padding:0 24px;">{proceso}
+        <div style="font-size:11px;color:{COLOR["suave"]};padding-top:6px;">
+        La comparación se hace con solicitudes únicas. A Riesgos y a Snowflake se les quitan las solicitudes que ya están en Negocio.
+        </div>
+    </td></tr>
+
+    <tr><td style="padding:24px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+        <tr><td style="padding:12px 14px;background:{COLOR["cabecera"]};font-size:12px;color:{COLOR["texto"]};">
+            &#128206; Adjunto: <b>{nombre_excel(resultado)}</b> — resumen, Riesgos, Snowflake, unión y faltantes.
+        </td></tr></table>
+    </td></tr>
+
+    <tr><td style="padding:14px 24px;border-top:1px solid {COLOR["borde"]};font-size:11px;color:#8C8C8C;">
+        Correo generado automáticamente por el proceso de validación semanal. No responder a este mensaje.
+    </td></tr>
+
+</table>
+</td></tr>
+</table>
+</body>
+</html>"""
 
     return asunto, html
 

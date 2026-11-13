@@ -1,5 +1,7 @@
 import json
+import re
 from datetime import date
+from html import escape
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import HTMLResponse, Response
@@ -170,7 +172,10 @@ def preview_correo(fecha: date | None = Query(None, description=DESC_FECHA)):
     try:
         asunto, html = armar_correo(generar_validacion(fecha))
 
-        return f"<h3>Asunto: {asunto}</h3><hr>{html}"
+        # El asunto se muestra como una barra arriba del correo (solo en la vista previa)
+        barra = (f'<div style="padding:10px 16px;background:#262626;color:#fff;font:13px Segoe UI, Arial, sans-serif;">'
+                 f'<b>Asunto:</b> {escape(asunto)}</div>')
+        return re.sub(r"(<body[^>]*>)", lambda m: m.group(1) + barra, html, count=1)
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
