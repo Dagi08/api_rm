@@ -76,19 +76,20 @@ def semana(fecha: date | None = None) -> tuple[date, date]:
     return inicio, inicio + timedelta(days=6)
 
 
-def _rango(fecha: date | None) -> tuple[date, date, datetime, datetime]:
+def _rango(fecha: date | None, rango: tuple[date, date] | None = None) -> tuple[date, date, datetime, datetime]:
     # (lunes, domingo, desde, hasta) -> las querys usan: >= desde y < hasta (domingo + 1)
-    inicio, fin = semana(fecha)
+    # rango: (inicio, fin) para validar un rango de fechas libre (pruebas); si se envia, ignora fecha
+    inicio, fin = rango or semana(fecha)
     desde = datetime.combine(inicio, datetime.min.time())
     hasta = datetime.combine(fin + timedelta(days=1), datetime.min.time())
 
     return inicio, fin, desde, hasta
 
 
-def consultar_riesgo_val(fecha: date | None = None) -> dict:
+def consultar_riesgo_val(fecha: date | None = None, rango: tuple[date, date] | None = None) -> dict:
     """df_riesgo_val: solicitudes del servidor Riesgos (linked server) de la semana de fecha"""
 
-    inicio, fin, desde, hasta = _rango(fecha)
+    inicio, fin, desde, hasta = _rango(fecha, rango)
     params = (desde, hasta)
 
     return {
@@ -99,11 +100,11 @@ def consultar_riesgo_val(fecha: date | None = None) -> dict:
     }
 
 
-def consultar_negocio_val(fecha: date | None = None) -> dict:
+def consultar_negocio_val(fecha: date | None = None, rango: tuple[date, date] | None = None) -> dict:
     """df_val_negocio: SOL_TPO_GES de los cod_mes de la semana de fecha (pueden ser 2 si cruza de mes)"""
 
-    inicio, fin, _, _ = _rango(fecha)
-    cod_meses = sorted({int((inicio + timedelta(days=i)).strftime("%Y%m")) for i in range(7)})
+    inicio, fin, _, _ = _rango(fecha, rango)
+    cod_meses = sorted({int((inicio + timedelta(days=i)).strftime("%Y%m")) for i in range((fin - inicio).days + 1)})
     query = QUERY_NEGOCIO_VAL.format(cod_meses=", ".join("?" * len(cod_meses)))
     params = tuple(cod_meses)
 
@@ -116,10 +117,10 @@ def consultar_negocio_val(fecha: date | None = None) -> dict:
     }
 
 
-def consultar_snowflake_val(fecha: date | None = None) -> dict:
+def consultar_snowflake_val(fecha: date | None = None, rango: tuple[date, date] | None = None) -> dict:
     """df_snowflake: solicitudes cargadas en Snowflake en la semana de fecha"""
 
-    inicio, fin, desde, hasta = _rango(fecha)
+    inicio, fin, desde, hasta = _rango(fecha, rango)
     params = (desde, hasta)
 
     return {
@@ -203,7 +204,7 @@ def comparar_con_snowflake(df_final_val: pd.DataFrame, df_snowflake: pd.DataFram
     }
 
 
-def generar_validacion(fecha: date | None = None) -> dict:
+def generar_validacion(fecha: date | None = None, rango: tuple[date, date] | None = None) -> dict:
     """
     Todo sobre la misma semana (lunes a domingo) que contiene a fecha:
     1. df_riesgo_val: solicitudes del servidor Riesgos
@@ -212,10 +213,11 @@ def generar_validacion(fecha: date | None = None) -> dict:
     4. df_snowflake: solicitudes cargadas en Snowflake
     5. df_snowflake_val: df_snowflake sin las instancias que estan en negocio
     6. comparacion: df_final_val vs df_snowflake_val (resumen, union y faltantes)
+    rango: (inicio, fin) para validar un rango libre en vez de la semana (pruebas)
     """
 
-    riesgo = consultar_riesgo_val(fecha)
-    negocio = consultar_negocio_val(fecha)
+    riesgo = consultar_riesgo_val(fecha, rango)
+    negocio = consultar_negocio_val(fecha, rango)
 
     df_riesgo_val = riesgo["df"]
     df_val_negocio = negocio["df"]
@@ -233,7 +235,7 @@ def generar_validacion(fecha: date | None = None) -> dict:
     df_final_val = df_final_val.reset_index(drop=True)
 
     # -------- SNOWFLAKE: se quitan tambien las instancias que estan en Negocio --------
-    df_snowflake = consultar_snowflake_val(fecha)["df"]
+    df_snowflake = consultar_snowflake_val(fecha, rango)["df"]
     df_snowflake_val = df_snowflake
     df_snowflake_negocio = df_snowflake.iloc[0:0]
 
@@ -570,13 +572,14 @@ def ejecutar_validacion(fecha: date | None = None) -> dict:
     }
 
 
-def enviar_prueba(fecha: date | None = None, destinatarios: str | None = None) -> dict:
+def enviar_prueba(fecha: date | None = None, destinatarios: str | None = None,
+                  rango: tuple[date, date] | None = None) -> dict:
     """
     Envia el mismo correo de la validacion con [PRUEBA] en el asunto, para ver como llega a la bandeja.
     destinatarios: correos separados por coma. Si no se envia, usa ALERTA_DESTINATARIOS
     """
 
-    resultado = generar_validacion(fecha)
+    resultado = generar_validacion(fecha, rango)
     asunto, html = armar_correo(resultado)
     asunto = f"[PRUEBA] {asunto}"
 

@@ -151,11 +151,28 @@ Compara las solicitudes de una **semana** (lunes a domingo) en **Riesgo** contra
 | GET | `/alertas/validacion/excel` | Descarga el Excel que se adjunta en el correo, sin enviarlo |
 | GET | `/alertas/validacion/preview-correo` | Muestra en HTML el correo tal como se enviaría, sin enviarlo |
 | POST | `/alertas/validacion/ejecutar` | Ejecuta el proceso y envía el correo, con el Excel adjunto |
+| POST | `/alertas/validacion/enviar-prueba` | Envía el mismo correo con `[PRUEBA]` en el asunto. Parámetro opcional `destinatarios` (separados por coma); si no se envía, usa `ALERTA_DESTINATARIOS` |
 
 Parámetro opcional `fecha` (`YYYY-MM-DD`) en todos los endpoints: **cualquier día** de la semana a validar; se toma la semana de lunes a domingo que lo contiene. Si no se envía, se usa el día anterior: ejecutado un lunes, valida la semana anterior completa; ejecutado otro día, la semana en curso hasta ese momento.
 
 ```
 GET /alertas/validacion/preview?fecha=2026-11-11      -> semana del 09/11/2026 al 15/11/2026
+```
+
+**Pruebas con un rango de fechas — `/alertas/validacion-rango`.** Ejecutan la misma validación, pero con un rango libre en vez de la semana. No cambian el proceso semanal.
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| GET | `/alertas/validacion-rango/preview` | Resumen y `df_final_val` del rango, sin enviar correo |
+| GET | `/alertas/validacion-rango/excel` | Descarga el Excel del rango |
+| GET | `/alertas/validacion-rango/preview-correo` | Muestra el correo del rango, sin enviarlo |
+| POST | `/alertas/validacion-rango/enviar-prueba` | Envía el correo del rango con `[PRUEBA]` en el asunto (parámetro opcional `destinatarios`) |
+
+Parámetros opcionales: `fecha_inicio` (por defecto, el lunes de esta semana) y `fecha_fin` (por defecto, hoy; el día se incluye completo). Si `fecha_inicio` es mayor que `fecha_fin`, responde `400`.
+
+```
+GET /alertas/validacion-rango/preview                                              -> del lunes de esta semana a hoy
+GET /alertas/validacion-rango/preview?fecha_inicio=2026-11-25&fecha_fin=2026-12-02 -> del 25/11/2026 al 02/12/2026
 ```
 
 Respuesta de `/preview`: `{"fecha_inicio", "fecha_fin", "cod_meses", "rows_riesgo", "rows_negocio", "rows_final", "resumen_snowflake": {...}, "data": [...]}`.
